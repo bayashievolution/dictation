@@ -91,6 +91,8 @@ process.stdin.on('end', () => process.exit(0));
     loadSettings(); applyClaudeBridgeSetting();
     appendRawChunk('今日は評価論の話をします。評価の観点は三つあります。');
     await flushPendingToGemini();
+    /* v0.24.128 から、整形した字は 1 字ずつ浮かび上がる（confirmSwap）。入れ替わるまで待つ（すぐ読むと空だった） */
+    for (let i = 0; i < 50 && !document.querySelector('#confirmed .paragraph.refined'); i++) await new Promise((r) => setTimeout(r, 100));
     return document.querySelector('#confirmed .paragraph.refined')?.textContent || '';
   });
   eq('アプリのライブ整形も同じ claude に届く（Gemini のキーなし）', /^S3@/.test(rl.trim()), true);
