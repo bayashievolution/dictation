@@ -116,18 +116,63 @@ function collapseRepeatedSentences(text, minRun = 3) {
   const src = String(text || '');
   const parts = src.match(/[^。！？!?\n]+[。！？!?]*\n?|\n/g);
   if (!parts) return { text: src, removed: 0 };
-  const key = (x) => x.replace(/[\s、。，．,.!！?？「」『』・…]/g, '');
+  const key = repeatKey, shape = repeatShape;
   const out = [];
   let removed = 0;
   for (let i = 0; i < parts.length;) {
-    const k = key(parts[i]);
+    const k = key(parts[i]), sh = shape(parts[i]);
     let j = i + 1;
     if (k.length >= 6) while (j < parts.length && key(parts[j]) === k) j++;
-    if (j - i >= minRun) { out.push(parts[i]); removed += j - i - 1; }
-    else for (let x = i; x < j; x++) out.push(parts[x]);
+    // v0.24.169: 数だけ違う文（「質問者18人」「質問者19人」「質問者19人」）。数が 1 ずつ増えていく並び（数を数えている）なら本物として残す
+    if (j - i < minRun && sh.includes('#') && sh.length >= 4) {
+      let jj = i + 1;
+      while (jj < parts.length && shape(parts[jj]) === sh) jj++;
+      if (jj - i >= minRun && !isCountingUp(parts.slice(i, jj))) j = jj;
+    }
+    if (j - i >= minRun) { out.push(collapseNumberList(parts[i]).text); removed += j - i - 1; }
+    else for (let x = i; x < j; x++) { const c = collapseNumberList(parts[x]); out.push(c.text); removed += c.removed; }
     i = j;
   }
   return { text: removed ? out.join('').replace(/\n{3,}/g, '\n\n') : src, removed };
+}
+
+/** 句読点・空白を除いた字（同じ文かを見る） */
+function repeatKey(x) { return String(x || '').replace(/[\s、。，．,.!！?？「」『』・…]/g, ''); }
+/** さらに数を # にした形（数だけ違う文を同じとみる）。全角の数字も */
+function repeatShape(x) { return repeatKey(x).replace(/[0-9０-９]+/g, '#'); }
+/** 文の中の数が、1 ずつ増えていく並びか（「1組、2組、3組」は本当に数えている） */
+function isCountingUp(items) {
+  const nums = items.map((t) => { const m = /[0-9０-９]+/.exec(String(t).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))); return m ? Number(m[0]) : NaN; });
+  return nums.every((n, i) => i === 0 || n === nums[i - 1] + 1);
+}
+/**
+ * 1 つの文の中で、数だけ違う語が 5 つ以上「、」で並んだら、最初の 1 つにする (v0.24.169)
+ * 実機 2026-12-14（やっさん）:「質問者1人、質問者9人、質問者10人、質問者16人、…」が 19 個。実際には言っていない。
+ * 数が 1 ずつ増えていく並び（「1組、2組、3組、4組、5組」）は、本当に数えているので残す
+ */
+function collapseNumberList(part) {
+  const m = /^(.*?)([。！？!?]*\n?)$/s.exec(String(part));
+  const body = m[1], tail = m[2];
+  const items = body.split(/[、,，]/);
+  if (items.length < 5) return { text: part, removed: 0 };
+  const sh = repeatShape(items[0]);
+  if (!sh.includes('#') || sh.length < 3 || !items.every((t) => repeatShape(t) === sh) || isCountingUp(items)) return { text: part, removed: 0 };
+  return { text: items[0].trim() + tail, removed: items.length - 1 };
+}
+
+/**
+ * かたまりをまたいだくり返しか (v0.24.169)
+ * 実機 2026-12-14: 「質問者18人」「質問者19人」「質問者19人」が、別々のかたまりとして 1 行ずつ出た。
+ * AI には直前の字を手がかりに渡しているので、作り話が出ると次のかたまりもそれを写しやすい。
+ * 新しいかたまりが 1 種類の文だけで、直前の記録の最後の 2 文も同じ形（数の違いは見ない）なら、3 回目として出さない。
+ * 2 回目までは出す（本当に言い直すことがある）
+ */
+function isRepeatLoopChunk(text, prevTail) {
+  const mine = (String(text || '').match(/[^。！？!?\n]+/g) || []).map(repeatShape).filter(Boolean);
+  if (!mine.length || mine.some((x) => x !== mine[0]) || mine[0].length < 4) return false;
+  if (!mine[0].includes('#') && mine[0].length < 6) return false;
+  const prev = (String(prevTail || '').match(/[^。！？!?\n]+/g) || []).map(repeatShape).filter(Boolean);
+  return prev.length >= 2 && prev[prev.length - 1] === mine[0] && prev[prev.length - 2] === mine[0];
 }
 
 /**

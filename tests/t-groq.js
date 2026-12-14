@@ -92,5 +92,18 @@ if (typeof ctx.collapseRepeatedSentences !== 'function') { console.log('✕ coll
   eq('つづいていなければ残す', ctx.collapseRepeatedSentences('評価は三つあります。次の話です。評価は三つあります。評価は三つあります。').removed, 0);
 }
 
+console.log('\n■ 数だけ違うくり返し（v0.24.169・実機 2026-12-14）');
+if (typeof ctx.isRepeatLoopChunk !== 'function') { console.log('✕ isRepeatLoopChunk が無い'); fail++; } else {
+  const real = '質問者1人、質問者9人、質問者10人、質問者16人、質問者10人、質問者6人、質問者15人、質問者18人、質問者16人、質問者18人、質問者19人、質問者17人、質問者18人、質問者19人、質問者18人、質問者18人、質問者19人、質問者19人、質問者1人\n質問者19人の答えについて…\n質問者18人\n質問者19人\n質問者19人';
+  eq('「、」で並んだ 19 個を 1 つに・数だけ違う 3 行を 1 行に', ctx.collapseRepeatedSentences(real).text, '質問者1人\n質問者19人の答えについて…\n質問者18人\n');
+  eq('1 ずつ増える並び（本当に数えている）は残す', ctx.collapseRepeatedSentences('1組、2組、3組、4組、5組の代表が集まります。').removed, 0);
+  eq('1 ずつ増える文の並びも残す', ctx.collapseRepeatedSentences('第1問です。第2問です。第3問です。').removed, 0);
+  eq('4 つまでの並びは残す', ctx.collapseRepeatedSentences('3人、5人、2人、8人が来ました。').removed, 0);
+  eq('かたまりをまたいで 3 回目なら出さない', ctx.isRepeatLoopChunk('質問者19人', '前の話です。\n質問者18人\n質問者19人'), true);
+  eq('2 回目は出す', ctx.isRepeatLoopChunk('質問者19人', '前の話です。\n質問者18人'), false);
+  eq('違う文が混じれば出す', ctx.isRepeatLoopChunk('質問者19人について話します。次の話。', '質問者18人\n質問者19人'), false);
+  eq('短い相づちは見ない', ctx.isRepeatLoopChunk('はい。', 'はい。\nはい。'), false);
+}
+
 console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
 process.exit(fail ? 1 : 0);

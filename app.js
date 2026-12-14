@@ -4790,7 +4790,12 @@ async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null) 
       const c = collapseRepeatedSentences(text);
       if (c.removed) { diagLog.info(`同じ文のくり返しを ${c.removed} 個まとめた（${engine}）`); text = c.text; }
     }
-    if (text && text.trim() && isFillerOnly(text) && isFillerOnly(previousParagraphText(targetEl))) {
+    // v0.24.169: かたまりをまたいだくり返し（同じ形の文が 3 回目）は出さない。仮の段落はふわっと消す
+    if (text && text.trim() && typeof isRepeatLoopChunk === 'function' && isRepeatLoopChunk(text, confirmedTailText(targetEl, 300))) {
+      diagLog.info(`前のかたまりと同じ文のくり返しなので表示しない（${text.trim().slice(0, 20)}・${engine}）`);
+      transcriptMorph(() => targetEl.remove(), { removing: [targetEl] });
+      persist();
+    } else if (text && text.trim() && isFillerOnly(text) && isFillerOnly(previousParagraphText(targetEl))) {
       // v0.24.34: 相づちだけのチャンクが続いたら、2つ目以降は出さない（判断根拠は isFillerOnly）
       diagLog.info(`相づちだけのチャンクが続いたので表示しない（${text.trim().slice(0, 20)}）`);
       transcriptMorph(() => targetEl.remove(), { removing: [targetEl] });   // v0.24.60: 仮の段落はふわっと消す

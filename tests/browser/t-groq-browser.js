@@ -85,6 +85,22 @@ async function sendOne(page) {
     await ctx.close();
   }
 
+  console.log('■ 数だけ違うくり返し・かたまりをまたいだくり返し（v0.24.169・実機 2026-12-14）');
+  {
+    const answers = ['質問者1人、質問者9人、質問者10人、質問者16人、質問者10人、質問者6人', '質問者18人', '質問者19人', '質問者19人'];
+    let n = 0;
+    const { ctx, page } = await open(browser, { ...base, aiEnabled: false });
+    await page.route('**/api.groq.com/**', async (r) => {
+      if (r.request().method() === 'GET') return r.fulfill({ contentType: 'application/json', body: '{"data":[]}' });
+      const t = answers[n++] || '';
+      await r.fulfill({ contentType: 'application/json', body: JSON.stringify({ text: t, segments: [{ text: t, no_speech_prob: 0.01, avg_logprob: -0.2 }] }) });
+    });
+    let paras;
+    for (let k = 0; k < 4; k++) paras = await sendOne(page);
+    eq('並びは 1 つにし、3 回目からのかたまりは出さない（まとめた並びも 1 回と数える）', paras.map(p => p.text), ['質問者1人', '質問者18人']);
+    await ctx.close();
+  }
+
   console.log('\n■ 整形あり（Claude 連携なし → 文字だけ Gemini で整形）');
   {
     const { ctx, page, calls } = await open(browser, { ...base, aiEnabled: true });
