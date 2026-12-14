@@ -168,13 +168,14 @@ const TERM_MERGE_CAP = 50;
  * @param {number}   [args.cap]
  * @returns {{terms: string[], dropped: number}} dropped = 上限で落ちた語数
  */
-function mergeTermSources({ manual, dict, auto, cap } = {}) {
+// v0.24.164: source（ソースのタブで入れた資料から拾った語）を、辞書のあと・自動のまえに足した
+function mergeTermSources({ manual, dict, source, auto, cap } = {}) {
   const limit = Number.isFinite(cap) && cap > 0 ? cap : TERM_MERGE_CAP;
   const seen = new Set();
   const out = [];
   let considered = 0;
 
-  for (const list of [manual || [], dict || [], auto || []]) {
+  for (const list of [manual || [], dict || [], source || [], auto || []]) {
     for (const raw of list) {
       const t = String(raw || '').trim();
       if (!t || seen.has(t)) continue;

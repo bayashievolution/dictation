@@ -207,7 +207,7 @@ const summary = (page) => page.evaluate(() => ({
   console.log('■ タブはオンのときだけ出て、オフにすると隠れる');
   {
     const { ctx, page } = await open(browser);
-    eq('オン: 要約の左に ライブ要約のタブ（v0.24.26）', await tabs(page), ['pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat']);
+    eq('オン: 要約の左に ライブ要約のタブ（v0.24.26）', await tabs(page), ['pane-sources', 'pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat']);
     eq('タブの名前は「ライブ要約」（v0.24.28。RT要約はリツイートに見えるので変えた）', await page.evaluate(() => document.querySelector('.inner-tab[data-pane="pane-live"]').textContent.trim()), 'ライブ要約');
     await page.evaluate(() => switchInnerPane('pane-live'));
     await page.evaluate(() => document.getElementById('btn-settings').click());
@@ -222,7 +222,7 @@ const summary = (page) => page.evaluate(() => ({
   console.log('■ 前の版の並び順（ライブ要約が無い）でも、要約の左に入る');
   {
     const { ctx, page } = await open(browser, { settings: { paneOrder: ['pane-memo', 'pane-transcript', 'pane-summary', 'pane-chat'] } });
-    eq('自分で並べ替えた順は保ったまま、要約の左に足す', await tabs(page), ['pane-memo', 'pane-transcript', 'pane-live', 'pane-summary', 'pane-chat']);
+    eq('自分で並べ替えた順は保ったまま、要約の左に足す', await tabs(page), ['pane-memo', 'pane-sources', 'pane-transcript', 'pane-live', 'pane-summary', 'pane-chat']);   // v0.24.164: ソースは文字起こしの左に入る
     await ctx.close();
   }
 

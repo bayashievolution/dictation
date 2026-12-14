@@ -786,7 +786,7 @@ function buildMemoRule() {
  */
 // onEngine: 実際に答えるほう（'claude' / 'gemini'）が決まったら呼ぶ (v0.24.57)。
 // Claude が失敗して Gemini に戻ったとき、右上の「要約生成中（Claude）」を直すため
-async function summarizeWithGemini({ apiKey, transcript, memo, title, detail, onEngine = null }) {
+async function summarizeWithGemini({ apiKey, transcript, memo, title, detail, sources = '', onEngine = null }) {
   if (!apiKey && !_claudeCanTake('summary')) throw new Error('Gemini API キーが設定されていません');   // v0.24.156: Claude に回るならキーは要らない
   if (!transcript || !transcript.trim()) throw new Error('要約対象のテキストがありません');
 
@@ -807,6 +807,8 @@ async function summarizeWithGemini({ apiKey, transcript, memo, title, detail, on
     // 文字起こしの**あと**に置く。先に短いメモを読ませるとそれが骨格になりやすい
     hasMemo ? `【メモ】（${memoText.length}字。書き手の補足。本体は上の文字起こし）` : '',
     hasMemo ? memoText : '',
+    // v0.24.164: ソースのタブで入れた資料の要点と語。表記をそろえ、話の背景をつかむため。要約するのは文字起こしで、資料にしか無いことは足さない
+    String(sources || '').trim() ? `【参考: 入れた資料（ソース）の要点と語】（表記をそろえ、背景をつかむためのもの。要約するのは上の文字起こし。資料にしか無いことを要約に足さない）\n${String(sources).trim()}` : '',
   ].filter(Boolean).join('\n\n');
 
   // シンプルさに応じて温度と最大トークンを調整
@@ -952,6 +954,8 @@ async function chatWithGemini({ apiKey, contextSources, history, question, onEng
     ctx.summary    ? '【要約】\n' + ctx.summary         : '',
     ctx.memo       ? '【メモ】\n' + ctx.memo            : '',
     ctx.transcript ? '【文字起こし】\n' + ctx.transcript : '',
+    // v0.24.164: ソースのタブで入れた資料（質問に近いところ）。話されたことと区別できるように、別の見出しで最後に
+    ctx.sources    ? '【入れた資料（ソース）】\n' + ctx.sources : '',
   ].filter(Boolean).join('\n\n');
 
   const instruction = [
@@ -971,6 +975,7 @@ async function chatWithGemini({ apiKey, contextSources, history, question, onEng
     '■ してはいけないこと',
     '- 資料に無い事実を足さない。外部知識で補わない',
     '- 引用は実際に話された言葉だけ。要約や言い換えを引用の形にしない',
+    '- 【入れた資料（ソース）】から答えるときは「資料には」と断る。資料に書いてあることを、話されたことのように書かない',
     '',
     '■ 「分からない」と答えてよい場合',
     '- **関連する発言が本当に1つも見つからないときだけ**です。',
@@ -1598,4 +1603,60 @@ async function geminiCheckKey(apiKey) {
   // キーが違うと 400（API_KEY_INVALID）、止められたキー・使えない場所だと 403。ほか（429・5xx）は Google 側の都合とみる
   if (res.status === 400 || res.status === 401 || res.status === 403) return { kind: 'badkey', detail: `${res.status} ${body.slice(0, 160)}` };
   return { kind: 'net', detail: `${res.status} ${body.slice(0, 160)}` };
+}
+
+/* ───────── ソースの資料を読む (v0.24.164) ─────────
+ * やっさんの指定（2026-12-14・見本 https://claude.ai/artifact/Ao1T4AFaqYECAN6YEVPayh ）: ソースのタブに資料を入れると、
+ * 文字起こし・整形・要約・質問の精度を上げる。読み込みは Gemini か Claude Code 連携（使用するAI の表の 7 個セットで選んだほう）。
+ *   - 語と要点を拾う（readSourceWithGemini）は字だけを送るので、連携がオンなら Claude に回る（feature: 'source-read'）
+ *   - PDF の本文を字にする（pdfToTextWithGemini）は、ファイルそのものを読むので Gemini だけ（Claude Code の連携は字しか渡せない）
+ */
+const SOURCE_READ_MAX_CHARS = 60000;   // 語と要点を拾うときに渡す長さの上限（長い資料は頭から。料金と待ち時間のため）
+
+/** 資料の字から、聞き間違えやすい語（最大 20）と要点（2 文）を拾う。返事の JSON を読んで { terms, gist } */
+async function readSourceWithGemini({ apiKey, fileName, text }) {
+  if (!apiKey && !_claudeCanTake('source-read')) throw new Error('使える AI がありません（Gemini API か Claude Code）');
+  const body_text = String(text || '').trim();
+  if (!body_text) return { terms: [], gist: '' };
+  const instruction = [
+    'あなたは、講義・会議の文字起こしを手伝う助手です。いまから渡すのは、その講義・会議で使われる資料です。',
+    '次の 2 つを、JSON だけで返してください（前置き・説明・```は付けない）。',
+    '{"terms": ["語", ...], "gist": "要点"}',
+    '- terms: 音声だけでは書き取りを間違えやすい語を、資料に出てくる表記のまま、多くて 20 個。固有名詞（人名・学校名・団体名・地名・製品名）、専門用語、略語を優先する。ふつうの言葉は入れない',
+    '- gist: この資料が何の資料か、要点を 2 文以内で',
+    '資料に無いことを足さない。',
+  ].join('\n');
+  const clipped = body_text.length > SOURCE_READ_MAX_CHARS ? body_text.slice(0, SOURCE_READ_MAX_CHARS) : body_text;
+  const body = {
+    system_instruction: { parts: [{ text: instruction }] },
+    contents: [{ role: 'user', parts: [{ text: `【資料の名前】${fileName || ''}\n【資料の中身】\n${clipped}` }] }],
+    generationConfig: { temperature: 0.2, topP: 0.9, maxOutputTokens: 2048, responseMimeType: 'text/plain' },
+  };
+  const out = await _callGemini(body, apiKey, { feature: 'source-read', maxRetries: 1 });
+  return parseSourceReadJson(out);
+}
+
+/** 返事から JSON を取り出す（前後に字が付いていても読む）。読めなければ空 */
+function parseSourceReadJson(out) {
+  const s = String(out || '');
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  let j = null;
+  if (a >= 0 && b > a) { try { j = JSON.parse(s.slice(a, b + 1)); } catch (_) { j = null; } }
+  const terms = Array.isArray(j && j.terms) ? j.terms.map((t) => String(t || '').trim()).filter((t) => t && t.length <= 40) : [];
+  return { terms: Array.from(new Set(terms)).slice(0, 20), gist: j && typeof j.gist === 'string' ? j.gist.trim() : '' };
+}
+
+/** PDF の本文を字にする（Gemini だけ）。図や写真の中の字も読む */
+async function pdfToTextWithGemini({ apiKey, base64, fileName }) {
+  if (!apiKey) throw new Error('PDF は Gemini API で読み込みます（Claude Code の連携では、まだ PDF を渡せません）');
+  const body = {
+    system_instruction: { parts: [{ text: 'この PDF の本文を、そのまま字にして返してください。見出し・箇条書き・表の中の字も、読む順に。図や写真の中の字も読めれば入れる。要約しない。前置き・説明は付けない。' }] },
+    contents: [{ role: 'user', parts: [
+      { inline_data: { mime_type: 'application/pdf', data: base64 } },
+      { text: `（資料の名前: ${fileName || ''}）` },
+    ] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 32768, responseMimeType: 'text/plain' },
+  };
+  const out = await _callGemini(body, apiKey, { feature: 'source-pdf', maxRetries: 1 });
+  return String(out || '').trim();
 }

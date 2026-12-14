@@ -51,6 +51,7 @@ const CLAUDE_BRIDGE_FEATURES = new Set([
   'chat',           // 質問ペイン
   'title',          // タイトル生成
   'memo-refine',    // メモの選択範囲整形
+  'source-read',    // ソースの資料から語と要点を拾う v0.24.164（字だけ。PDF の字起こしは Gemini）
   'live-refine',    // ライブ整形（録音中の数十秒ぶん）v0.24.52
   'live-heading',   // 見出し追加（数分ぶんをまとめ直して見出しを付ける）v0.24.52
 ]);

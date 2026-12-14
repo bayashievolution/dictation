@@ -146,7 +146,7 @@ const DEFAULT_SETTINGS = {
   summaryDetail: 'medium',
   appZoom: 100,
   // v0.24.26: ライブ要約は既定で要約の左（やっさんの指定）
-  paneOrder: ['pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat'],
+  paneOrder: ['pane-sources', 'pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat'],
   transcriptFont: 'sans',
   transcriptSize: 15,
   memoFont: 'sans',
@@ -265,6 +265,8 @@ const PANE_FONT_KEYS = {
 };
 
 const PANE_META = {
+  // v0.24.164: ソース（資料を入れる・この録音の文脈）。文字起こしの左（やっさんの指定）
+  'pane-sources':    { label: 'ソース',     icon: 'sm-book' },
   'pane-transcript': { label: '文字起こし', icon: 'mic' },
   'pane-memo':       { label: 'メモ',       icon: 'pencil' },
   'pane-summary':    { label: '要約',       icon: 'file-text' },
@@ -547,6 +549,7 @@ const els = {
   liveSummaryEmpty: document.getElementById('live-summary-empty'),      // v0.24.25
   btnLiveRedo: document.getElementById('btn-live-combo'),               // v0.24.25（v0.24.143 からライブ要約のトグル。作っているあいだは押せなくする）
   paneChat: document.getElementById('pane-chat'),
+  paneSources: document.getElementById('pane-sources'),   // v0.24.164
   paneTranscriptBody: document.querySelector('#pane-transcript .pane-body'),
   paneMemoBody: document.querySelector('#pane-memo .pane-body'),   // v0.22.1
   chatBody: document.querySelector('#pane-chat .pane-body'),
@@ -596,14 +599,12 @@ const els = {
   btnNotionCloseTabs: document.getElementById('btn-notion-close-tabs'),
   btnNotionKeepTabs: document.getElementById('btn-notion-keep-tabs'),
   btnContext: document.getElementById('btn-context'),
-  contextModal: document.getElementById('context-modal'),
   inputContextField: document.getElementById('input-context-field'),
   inputContextSpeakers: document.getElementById('input-context-speakers'),
   inputContextTerms: document.getElementById('input-context-terms'),
   inputContextDefault: document.getElementById('input-context-default'),
   btnContextFromMemo: document.getElementById('btn-context-from-memo'),
   contextMemoResult: document.getElementById('context-memo-result'),
-  btnContextSave: document.getElementById('btn-context-save'),
   autoContextBox: document.getElementById('auto-context-box'),
   btnContextAdoptAuto: document.getElementById('btn-context-adopt-auto'),
   notionSettingsGroup: document.getElementById('notion-settings-group'),
@@ -751,6 +752,11 @@ function loadSettings() {
     state.settings.claudeCode = !!(state.settings.useClaudeBridge || state.settings.liveSummary);
   }
   // v0.24.25: ライブ要約のタブ。保存済みの並びに無ければ、要約のすぐ左に入れる（v0.24.26 で左に）
+  // v0.24.164: ソースのタブを足した。文字起こしの左に入れる（やっさんの指定）
+  if (Array.isArray(state.settings.paneOrder) && !state.settings.paneOrder.includes('pane-sources')) {
+    const i = state.settings.paneOrder.indexOf('pane-transcript');
+    state.settings.paneOrder.splice(i >= 0 ? i : 0, 0, 'pane-sources');
+  }
   if (Array.isArray(state.settings.paneOrder) && !state.settings.paneOrder.includes('pane-live')) {
     const i = state.settings.paneOrder.indexOf('pane-summary');
     state.settings.paneOrder.splice(i >= 0 ? i : state.settings.paneOrder.length, 0, 'pane-live');
@@ -7985,6 +7991,7 @@ async function sendChatMessageFrom(inputEl, sendBtn) {
         transcript: getConfirmedText(),
         memo: getMemoText(),
         summary: getSummaryText(),
+        sources: await sourceExcerptsFor(session, text),   // v0.24.164: ソースの資料の、質問に近いところ
       },
       history,
       question: text,
@@ -8137,6 +8144,7 @@ async function generateSummary({ silent = false, sessionId = null } = {}) {
       memo,
       title: session?.title,
       detail: state.settings.summaryDetail || 'medium',
+      sources: sourceGistsFor(session),   // v0.24.164: ソースの資料の要点
       // v0.24.57: やっさん報告「Claude が時間内に返さないので…で Gemini での要約になったのに、要約中（Claude）って出てた」。
       // 表示は始める前に「回る予定のほう」で出していて、Gemini に戻っても書き換えていなかった
       onEngine: (e) => beginStatusTask(`summary:${targetId}`, `要約生成中（${e === 'claude' ? 'Claude' : 'Gemini'}）`),
@@ -8782,13 +8790,16 @@ function renderContextDicts() {
 
 function getSessionContextForAi() {
   const s = getActiveSession();
-  const c = s?.context;
+  // v0.24.164: 文脈を書いていなくても、ソースから拾った語があれば渡す
+  const c = s?.context || (s && typeof sourceTermsOf === 'function' && sourceTermsOf(s).length ? {} : null);
   if (!c) return undefined;
 
   // v0.20.0: 手入力 → 辞書 → 自動 の順で合成する（優先順位は mergeTermSources 参照）
+  // v0.24.164: ソースのタブの資料から拾った語を、辞書のあと・自動のまえに
   const merged = mergeTermSources({
     manual: splitTerms(c.terms),
     dict: collectDictTerms(c.dictIds, state.settings.termDicts),
+    source: typeof sourceTermsOf === 'function' ? sourceTermsOf(s) : [],
     auto: s.autoContext?.terms || [],
   });
   const terms = merged.terms;
@@ -8862,8 +8873,8 @@ async function refreshAutoContext(opts = {}) {
     persistSessions();
     diagLog.info(`文脈を更新: 語${out.terms.length}件 / 議題「${out.topicPath.join(' > ') || '—'}」`);
     renderDictBar();   // v0.20.0: 自動辞書が育ったらフッターにも出す
-    // 文脈モーダルを開いていたら表示も更新する
-    if (els.contextModal && !els.contextModal.classList.contains('hidden')) renderAutoContext(still);
+    // v0.24.164: ソースのタブの「自動で拾った内容」も更新する（いま開いているタブのとき）
+    if (still.id === state.activeId) renderAutoContext(still);
   } catch (e) {
     console.warn('[context] 自動抽出に失敗:', e.message);
   } finally {
@@ -8903,9 +8914,139 @@ function adoptAutoTerms() {
   els.contextMemoResult.className = 'field-hint notion-test-result ' + (added.length ? 'is-ok' : 'is-note');
 }
 
-function openContextModal() {
+/* ───────── ソース（資料を入れて、AI に使わせる） (v0.24.164) ─────────
+ * やっさんの指定（2026-12-14・見本 https://claude.ai/artifact/Ao1T4AFaqYECAN6YEVPayh ）。タブごと。ファイルそのものは残さない。
+ * session.sources = [{ id, name, kind, size, status: 'reading'|'picking'|'ok'|'error', on, terms, gist, error, addedAt }]
+ * 取り出した字は sources.js（IndexedDB）。読み込み（字の取り出し・語と要点）は後ろで進め、録音や文字起こしを止めない。
+ * 使うところ: 文字起こし・整形（拾った語を「この録音の文脈」の語に足す。getSessionContextForAi）・要約（要点）・質問（質問に近いところ）
+ */
+function sourceTermsOf(s) {
+  const out = [];
+  for (const x of (s && s.sources) || []) if (x.on !== false && x.status === 'ok') out.push(...(x.terms || []));
+  return out;
+}
+function sourceEngineName() {
+  return typeof claudeBridgeIsEnabled === 'function' && claudeBridgeIsEnabled() ? 'Claude Code' : 'Gemini';
+}
+const SOURCE_TYPE_LABEL = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PPT', text: 'TXT' };
+function sourceSubText(x) {
+  if (x.status === 'reading') return ['busy', '読み込み中…'];
+  if (x.status === 'picking') return ['busy', `${x.size ? x.size + '・' : ''}語を拾っています（${x.engine || sourceEngineName()}）`];
+  if (x.status === 'error') return ['ng', x.error || '読み込めませんでした'];
+  return ['', `${x.size ? x.size + '・' : ''}語を ${(x.terms || []).length} 個`];
+}
+function sourceRowHtml(x) {
+  const [cls, sub] = sourceSubText(x);
+  const glyph = (n, size) => (typeof icon === 'function' ? icon(n, size) : '');
+  return `<div class="src-head">
+      <button type="button" class="clear-chip" data-src-del aria-label="${escapeHtml(x.name)} を消す">${glyph('sm-xmark', 12)}</button>
+      <span class="src-type">${SOURCE_TYPE_LABEL[x.kind] || ''}</span>
+      <div class="src-text" data-src-open><div class="src-name">${escapeHtml(x.name)}</div><div class="src-sub ${cls}">${escapeHtml(sub)}</div></div>
+      <label class="field-row src-toggle"><input type="checkbox" data-src-on ${x.on !== false ? 'checked' : ''} ${x.status !== 'ok' ? 'disabled' : ''} aria-label="使う"><span>使う</span></label>
+    </div>
+    <div class="src-detail" hidden>${x.gist ? `<p>${escapeHtml(x.gist)}</p>` : ''}<div class="src-terms">${(x.terms || []).map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div></div>`;
+}
+/** いま開いているタブのソースの一覧を描く。行が増える・減るは flipList（ばね）、出し入れは reveal */
+function renderSources({ animated = true } = {}) {
+  const list = document.getElementById('src-list');
+  if (!list) return;
   const s = getActiveSession();
-  if (!s) return;
+  const items = (s && s.sources) || [];
+  const chip = document.getElementById('src-chip');
+  if (chip) chip.textContent = postAiReady() ? `読み込み・${sourceEngineName()}` : '使える AI がありません';
+  const draw = () => {
+    const keep = new Map([...list.children].map((n) => [n.dataset.key, n]));
+    list.textContent = '';
+    for (const x of items) {
+      let row = keep.get(x.id);
+      const open = row && row.querySelector('.src-detail') && !row.querySelector('.src-detail').hidden;
+      if (!row) { row = document.createElement('div'); row.className = 'src-row'; row.dataset.key = x.id; }
+      row.innerHTML = sourceRowHtml(x);
+      row.classList.toggle('off', x.on === false);
+      if (open && x.status === 'ok') row.querySelector('.src-detail').hidden = false;
+      list.appendChild(row);
+    }
+  };
+  if (animated && window.Motion && list.children.length !== items.length) Motion.flipList(list, draw, { selector: '.src-row', key: (n) => n.dataset.key, ghost: true });
+  else draw();
+  showHint(document.getElementById('src-empty'), !items.length, animated);
+  revealSettingRow(list, items.length > 0, animated);
+}
+/** 資料を入れる（ファイルを選ぶ・落とし込む） */
+function addSourceFiles(files) {
+  const s = getActiveSession();
+  if (!s || !files || !files.length) return;
+  if (!Array.isArray(s.sources)) s.sources = [];
+  for (const file of files) {
+    const kind = typeof sourceKindOf === 'function' ? sourceKindOf(file.name, file.type) : null;
+    const x = { id: 'src_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: file.name, kind: kind || 'text', size: '', status: 'reading', on: true, terms: [], gist: '', addedAt: Date.now() };
+    s.sources.push(x);
+    if (!kind) { x.status = 'error'; x.error = 'この種類のファイルは読めません（PDF・Word・Excel・PowerPoint・テキスト）'; continue; }
+    if (file.size > SOURCE_MAX_BYTES) { x.status = 'error'; x.error = 'ファイルが大きすぎます（18MB まで）'; continue; }
+    readSourceInBackground(s.id, x.id, file);
+  }
+  clearNotionUploadedMark(s);
+  persistSessions();
+  renderSources();
+}
+/** 後ろで読む: 字を取り出す（PDF は Gemini）→ 字を残す → 語と要点を拾う（Gemini か Claude Code） */
+async function readSourceInBackground(sid, id, file) {
+  const find = () => { const s = state.sessions.find((y) => y.id === sid); return s && (s.sources || []).find((y) => y.id === id); };
+  const update = (patch) => {
+    const x = find();
+    if (!x) return null;   // そのあいだにタブを閉じた・資料を消した
+    Object.assign(x, patch);
+    persistSessions();
+    if (sid === state.activeId) renderSources();
+    return x;
+  };
+  try {
+    let text = '', size = '';
+    if (find() && find().kind === 'pdf') {
+      text = await pdfToTextWithGemini({ apiKey: geminiKey(), base64: await fileToBase64(file), fileName: file.name });
+      size = `${text.length.toLocaleString()}字`;
+    } else {
+      ({ text, size } = await extractSourceText(file, find() && find().kind));
+    }
+    if (!text.trim()) throw new Error('字が見つかりませんでした（画像だけの資料かもしれません）');
+    if (!find()) return;
+    await sourceTextPut(sid, id, text);
+    if (!update({ status: 'picking', size, engine: sourceEngineName() })) return;
+    const out = await readSourceWithGemini({ apiKey: geminiKey(), fileName: file.name, text });
+    update({ status: 'ok', terms: out.terms, gist: out.gist });
+    diagLog.info(`ソースを読み込みました: ${file.name}（${size}・語 ${out.terms.length} 個・${sourceEngineName()}）`);
+    if (sid === state.activeId && typeof renderDictBar === 'function') renderDictBar();
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    update({ status: 'error', error: msg.length > 80 ? msg.slice(0, 80) + '…' : msg });
+    diagLog.info(`ソースを読み込めませんでした: ${file.name}: ${msg.slice(0, 160)}`);
+  }
+}
+/** 質問に近いところを資料から選ぶ（使うにしているものだけ） */
+async function sourceExcerptsFor(session, question) {
+  const docs = [];
+  for (const x of (session && session.sources) || []) {
+    if (x.on === false || x.status !== 'ok') continue;
+    try { docs.push({ name: x.name, text: await sourceTextGet(session.id, x.id) }); } catch (_) { /* 読めなければ飛ばす */ }
+  }
+  return docs.length ? selectSourceExcerpts(docs, question, 12000) : '';
+}
+/** 要約に添える資料の要点（全部の字は送らない。料金のため） */
+function sourceGistsFor(session) {
+  return ((session && session.sources) || []).filter((x) => x.on !== false && x.status === 'ok' && (x.gist || (x.terms || []).length))
+    .map((x) => `・${x.name}: ${x.gist || ''}${(x.terms || []).length ? `（語: ${x.terms.join('、')}）` : ''}`).join('\n');
+}
+
+/* ───────── この録音の文脈（ソースのタブの中） (v0.24.164) ─────────
+ * 前は上のボタンから開く小窓で、「保存」を押すまで決まらなかった。やっさんの指定で、ソースのタブの「ソース」の下へ移した。
+ * タブの中なので、書いたらその場で保存する（メモと同じ）。欄の id・保存のキー（session.context）は変えていない。
+ * 「この内容を新しいタブの初期値にする」は、オンにしたときと、オンのまま書き換えたときに、初期値へ写す
+ */
+function fillContextFields(s = getActiveSession()) {
+  if (!s || !els.inputContextField) return;
+  // 打っている途中で別のタブに移ったら、欄を入れ替える前に、打っていたタブへ保存しておく（別のタブに書き込まないように）
+  if (contextSaveTimer) saveContextFields();
+  contextEditingSid = s.id;
   if (!s.context) s.context = { field: '', speakers: '', terms: '' };
   els.inputContextField.value = s.context.field || '';
   els.inputContextSpeakers.value = s.context.speakers || '';
@@ -8915,18 +9056,14 @@ function openContextModal() {
   els.contextMemoResult.className = 'field-hint';
   renderAutoContext(s);
   renderContextDicts();          // v0.20.0
-  els.contextModal.classList.remove('hidden');
-  els.inputContextField.focus();
 }
-
-function closeContextModal() {
-  els.contextModal.classList.add('hidden');
-  renderDictBar();   // v0.20.0: 手入力を直したらフッターの表示も追随させる
-}
-
-function saveContextModal() {
-  const s = getActiveSession();
-  if (!s) return closeContextModal();
+let contextSaveTimer = 0;
+let contextEditingSid = null;   // 欄に出しているタブ（保存はこのタブへ）
+function saveContextFields() {
+  clearTimeout(contextSaveTimer);
+  contextSaveTimer = 0;
+  const s = state.sessions.find((x) => x.id === (contextEditingSid || state.activeId));
+  if (!s) return;
   s.context = {
     field: els.inputContextField.value.trim(),
     speakers: els.inputContextSpeakers.value.trim(),
@@ -8939,7 +9076,13 @@ function saveContextModal() {
     saveSettings();
   }
   persistSessions();
-  closeContextModal();
+  renderDictBar();   // v0.20.0: 手入力を直したらフッターの表示も追随させる
+}
+/** 前は小窓を開いていた入口（左下の辞書のメニューの「詳しく」など）。ソースのタブの「この録音の文脈」を開く */
+function openContextModal() {
+  switchInnerPane('pane-sources');
+  const sec = document.getElementById('input-context-field');
+  if (sec) setTimeout(() => { sec.closest('.field-group').scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 320);
 }
 
 /**
@@ -9373,7 +9516,7 @@ function switchInnerPane(paneId) {
   if (typeof updateInnerTabsIndicator === 'function') updateInnerTabsIndicator();
   // 検索バー等のリスナーに通知
   document.dispatchEvent(new CustomEvent('dictation:paneSwitched', { detail: { paneId } }));
-  const panes = [els.paneTranscript, els.paneMemo, els.paneSummary, els.paneLive, els.paneChat].filter(Boolean);
+  const panes = [els.paneSources, els.paneTranscript, els.paneMemo, els.paneSummary, els.paneLive, els.paneChat].filter(Boolean);   // v0.24.164: ソース
   const oldPane = panes.find((p) => p.classList.contains('active'));
   panes.forEach(p => {
     p.classList.toggle('active', p.id === paneId);
@@ -10338,6 +10481,8 @@ function loadActiveSessionIntoDOM() {
   if (typeof updatePaneUndoRedoButtons === 'function') updatePaneUndoRedoButtons();
   // タイピングUndoの基準状態をDOMから再同期（プログラム変更で baseline が古くなるのを防ぐ）
   if (typeof syncPaneBaselineFromDOM === 'function') syncPaneBaselineFromDOM();
+  if (typeof fillContextFields === 'function') fillContextFields(s);   // v0.24.164: ソースのタブの「この録音の文脈」
+  if (typeof renderSources === 'function') renderSources({ animated: false });   // v0.24.164: ソースの一覧
   state.userScrolledUp = false;
   requestAnimationFrame(() => autoScroll(true, { instant: true }));   // タブを開いたときは、最初から最下部に
 }
@@ -11103,9 +11248,10 @@ els.fileLoad.addEventListener('change', (e) => {
 });
 els.btnClearAll.addEventListener('click', clearAllPanes);
 els.btnSettings.addEventListener('click', openSettings);
-if (els.btnContext) {
-  els.btnContext.addEventListener('click', openContextModal);
-
+// v0.24.164: 上の「この録音の文脈」のボタンは外した（文脈はソースのタブへ）。
+// 前はこの下の登録（辞書の札・文脈の欄）が全部「ボタンがあれば」の中にあったので、外すと一緒に登録されなくなる。ボタンの有無に関係なく登録する
+if (els.btnContext) els.btnContext.addEventListener('click', openContextModal);
+{
   /* v0.20.0: フッターの辞書ピル */
   if (els.dictToggle) {
     els.dictToggle.addEventListener('click', (e) => {
@@ -11125,12 +11271,62 @@ if (els.btnContext) {
   });
   const btnSaveAutoDict = document.getElementById('btn-save-auto-dict');
   if (btnSaveAutoDict) btnSaveAutoDict.addEventListener('click', saveAutoAsDict);
-  els.btnContextSave.addEventListener('click', saveContextModal);
-  els.btnContextFromMemo.addEventListener('click', importContextFromMemo);
-  els.btnContextAdoptAuto.addEventListener('click', adoptAutoTerms);
-  els.contextModal.querySelectorAll('[data-dismiss]').forEach(b => {
-    b.addEventListener('click', closeContextModal);
-  });
+  els.btnContextFromMemo.addEventListener('click', () => { importContextFromMemo(); saveContextFields(); });
+  els.btnContextAdoptAuto.addEventListener('click', () => { adoptAutoTerms(); saveContextFields(); });
+  // v0.24.164: 書いたらその場で保存（打っているあいだは少し待ってから）
+  for (const el of [els.inputContextField, els.inputContextSpeakers, els.inputContextTerms]) {
+    el.addEventListener('input', () => { clearTimeout(contextSaveTimer); contextSaveTimer = setTimeout(saveContextFields, 400); });
+    el.addEventListener('change', saveContextFields);
+  }
+  els.inputContextDefault.addEventListener('change', () => { if (els.inputContextDefault.checked) saveContextFields(); });
+}
+// v0.24.164: ソース（資料を入れる・落とし込む・使う／使わない・消す・開いて語と要点を見る）
+{
+  const add = document.getElementById('src-add'), input = document.getElementById('src-file'), list = document.getElementById('src-list');
+  const pane = document.getElementById('pane-sources');
+  if (add && input) {
+    add.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => { addSourceFiles([...input.files]); input.value = ''; });
+  }
+  if (pane) {
+    pane.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); add && add.classList.add('drag'); } });
+    pane.addEventListener('dragleave', (e) => { if (!pane.contains(e.relatedTarget)) add && add.classList.remove('drag'); });
+    pane.addEventListener('drop', (e) => { if (!e.dataTransfer || !e.dataTransfer.files.length) return; e.preventDefault(); add && add.classList.remove('drag'); addSourceFiles([...e.dataTransfer.files]); });
+  }
+  if (list) {
+    list.addEventListener('click', async (e) => {
+      const row = e.target.closest('.src-row');
+      if (!row) return;
+      const s = getActiveSession();
+      const x = s && (s.sources || []).find((y) => y.id === row.dataset.key);
+      if (!x) return;
+      if (e.target.closest('[data-src-del]')) {
+        if (!(await confirmDialog({ title: `「${x.name}」を消しますか？`, message: 'この資料から拾った語と要点も使われなくなります。', ok: '消す', destructive: true }))) return;
+        s.sources = s.sources.filter((y) => y !== x);
+        sourceTextDelete(s.id, x.id).catch(() => {});
+        persistSessions();
+        renderSources();
+        renderDictBar();
+        return;
+      }
+      if (e.target.closest('[data-src-open]') && x.status === 'ok') {
+        const d = row.querySelector('.src-detail');
+        if (d) revealSettingRow(d, d.hidden, true);
+      }
+    });
+    list.addEventListener('change', (e) => {
+      const box = e.target.closest('[data-src-on]');
+      if (!box) return;
+      const s = getActiveSession();
+      const row = box.closest('.src-row');
+      const x = s && (s.sources || []).find((y) => y.id === row.dataset.key);
+      if (!x) return;
+      x.on = box.checked;
+      row.classList.toggle('off', !x.on);
+      persistSessions();
+      renderDictBar();
+    });
+  }
 }
 if (els.btnNotionTest) els.btnNotionTest.addEventListener('click', () => testNotionConnection());
 // v0.24.50: 「Notion 連携」をオンにしたら、その場で確かめる。オフにしたら横の表示を消す
@@ -12760,7 +12956,6 @@ document.addEventListener('keydown', (e) => {
     if (!els.settingsModal.classList.contains('hidden')) closeSettings();
     // v0.14.2: 保存先ピッカーは Promise で待っているので、Escape でも必ず解決させる
     if (els.notionPicker && !els.notionPicker.classList.contains('hidden')) closeNotionPicker(null);
-    if (els.contextModal && !els.contextModal.classList.contains('hidden')) closeContextModal();
     if (!els.silenceDialog.classList.contains('hidden')) {
       hideSilenceDialog();
       resetLongSilenceTimer();
@@ -13059,7 +13254,25 @@ renderDictBar();   // v0.20.0
 // v0.24.160: 先に、残す期間を過ぎた閉じたタブを消す（消したタブのメモの画像は、この掃除で一緒に片付く）
 (typeof closedTabsPrune === 'function' ? closedTabsPrune(closedTabKeepDays()).then((gone) => {
   if (gone.length) diagLog.info(`残す期間を過ぎた閉じたタブを消しました: ${gone.length}件`);
-}).catch(() => {}) : Promise.resolve()).finally(() => sweepStoredImages());
+}).catch(() => {}) : Promise.resolve()).finally(() => {
+  sweepStoredImages();
+  // v0.24.164: ソースの字は、開いているタブと、閉じたタブを復元できるあいだだけ残す
+  if (typeof sourceTextSweep === 'function') {
+    const keep = new Set(state.sessions.map((x) => x.id));
+    (typeof closedTabsList === 'function' ? closedTabsList().catch(() => []) : Promise.resolve([]))
+      .then((closed) => { for (const r of closed) keep.add(r.id); return sourceTextSweep(keep); })
+      .then((n) => { if (n) diagLog.info(`使われなくなったソースの字を消しました: ${n}件`); })
+      .catch(() => {});
+  }
+});
+// v0.24.164: 読み込みの途中でアプリを閉じたソースは、続きができない（ファイルを残していない）。正直に知らせる
+{
+  let changed = false;
+  for (const x of state.sessions.flatMap((s) => s.sources || [])) {
+    if (x.status === 'reading' || x.status === 'picking') { x.status = 'error'; x.error = '読み込みが途中で止まりました。もう一度入れてください'; changed = true; }
+  }
+  if (changed) { persistSessions(); renderSources({ animated: false }); }
+}
 // v0.24.0: 保存されている Claude 連携の設定を claude-bridge.js に渡す。
 // **起動のたびに必ずやる。** claude-bridge.js 側の旗は false から始まるので、
 // ここを通さないと、設定画面で入れてあっても連携が切れたままになる

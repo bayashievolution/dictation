@@ -3906,3 +3906,37 @@ p.settings-lead { margin: -2px 0 8px; }
 /* 保持するデータの取り扱い: 音声ファイルの入れ物の上の線を 1 本に（話者判別のトグルと同じ） */
 .settings-acc-box .settings-acc-body #keep-audio-fields { padding-top: 0; }
 .settings-acc-box .settings-acc-body #keep-audio-fields .field-conditional-inner > .field:first-child { border-top: none; }
+
+/* ───────── ソースのタブ (v0.24.164) ─────────
+ * やっさんの指定（見本 https://claude.ai/artifact/Ao1T4AFaqYECAN6YEVPayh ）。文字起こしの左。中は「ソース」と「この録音の文脈」。
+ * 見た目は設定と同じ部品にするため、小窓の入れ物（.modal ＞ .modal-card ＞ .modal-body）をそのまま置き、場所・枠・影だけ外す */
+#pane-sources { overflow-y: auto; }
+#pane-sources > .modal.modal-embed { position: static; inset: auto; z-index: auto; display: block; padding: 0; }
+#pane-sources .modal-embed > .modal-card { max-width: none; max-height: none; border: 0; border-radius: 0; box-shadow: none; background: transparent; display: block; }
+#pane-sources .modal-embed .modal-body { overflow: visible; padding: 14px 16px 96px; }   /* 下の辞書・拡大の札に隠れないように */
+.src-add { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; border: 1.5px dashed var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; margin-top: 2px; }
+.src-add:hover, .src-add.drag { border-color: var(--accent); background: rgba(52, 211, 153, .06); }
+.src-add:focus-visible { outline: 2px solid var(--heading); outline-offset: 2px; }
+.src-add-icon { color: var(--accent); display: inline-flex; }
+.src-add-text { display: flex; flex-direction: column; gap: 2px; }
+.src-add-text strong { font-size: 14px; font-weight: 600; }
+.src-add-text small { font-size: 11.5px; color: var(--text-muted); }
+.src-empty { padding: 22px 0 6px; }
+.src-empty .empty-text { word-break: auto-phrase; text-wrap: balance; }
+.src-list { padding: 0 14px; margin-top: 12px; }
+.src-row { padding: 11px 0; }
+.src-row + .src-row { border-top: 1px solid var(--border); }
+.src-head { display: flex; align-items: center; gap: 10px; }
+.src-type { flex: none; width: 34px; height: 34px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; letter-spacing: .02em; background: var(--bg-subtle); color: var(--heading); border: 1px solid var(--border); }
+.src-text { min-width: 0; flex: 1; cursor: pointer; }
+.src-name { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src-sub { font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.src-sub.busy { color: var(--heading); }
+.src-sub.ng { color: var(--danger); }
+.src-row .src-toggle { margin: 0; flex: none; }
+.src-row .src-toggle > span { display: none; }
+.src-detail { padding: 8px 0 2px 44px; }
+.src-detail p { margin: 0 0 6px; font-size: 12.5px; color: var(--text-muted); line-height: 1.7; }
+.src-terms { display: flex; flex-wrap: wrap; gap: 6px; }
+.src-terms span { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text); }
+.src-row.off .src-name, .src-row.off .src-type { opacity: .5; }

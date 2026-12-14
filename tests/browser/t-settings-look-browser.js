@@ -80,13 +80,14 @@ const eq = (label, got, want) => {
   })), true);
   await page.evaluate(() => { closeSettings(); openContextModal(); });
   await page.waitForTimeout(600);
-  eq('文脈の小窓も見出しに線の絵・角の丸い箱（v0.24.102）', await page.evaluate(() => [
-    [...document.querySelectorAll('#context-modal .settings-section > .field-group-title .section-icon')].map(n => n.dataset.icon),
-    document.querySelectorAll('#context-modal .settings-box').length]), [['sm-note', 'sm-book', 'sm-sparkle'], 4]);
+  // v0.24.164: 文脈はソースのタブへ移した（先頭に「ソース」のまとまり・一覧の箱が 1 つ増える）
+  eq('文脈（ソースのタブ）も見出しに線の絵・角の丸い箱（v0.24.102）', await page.evaluate(() => [
+    [...document.querySelectorAll('#pane-sources .settings-section > .field-group-title .section-icon')].map(n => n.dataset.icon),
+    document.querySelectorAll('#pane-sources .settings-box').length]), [['sm-book', 'sm-note', 'sm-book', 'sm-sparkle'], 5]);
   eq('辞書の一覧のトグルも右', await page.evaluate(() => [...document.querySelectorAll('#context-dict-list input[type="checkbox"]')].every(cb => {
     const row = cb.closest('.context-dict-row').getBoundingClientRect(), r = cb.getBoundingClientRect(); return row.right - r.right < 14;
   })), true);
-  eq('文脈の小窓のトグルも右端', await page.evaluate(() => {
+  eq('文脈（ソースのタブ）のトグルも右端', await page.evaluate(() => {
     const cb = document.getElementById('input-context-default'); const row = cb.parentElement.getBoundingClientRect(), r = cb.getBoundingClientRect();
     return row.right - r.right <= 4;
   }), true);

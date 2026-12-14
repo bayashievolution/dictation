@@ -53,7 +53,8 @@ const eq = (label, got, want) => {
              ghostGone: !Array.from(document.body.children).some(e => e.classList.contains('modal') && e.getAttribute('aria-hidden') === 'true') };
   }, id);
 
-  for (const id of ['settings-modal', 'context-modal', 'notion-picker', 'silence-dialog', 'captions-modal']) {
+  // v0.24.164: 「この録音の文脈」は小窓ではなくなった（ソースのタブへ）
+  for (const id of ['settings-modal', 'notion-picker', 'silence-dialog', 'captions-modal']) {
     console.log(`■ ${id}`);
     const r = await trace(id);
     eq('少し大きいところから出る（最初は 1 より大きい）', r.open[0] > 1.03, true);

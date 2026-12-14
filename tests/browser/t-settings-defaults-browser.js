@@ -51,7 +51,7 @@ const eq = (label, got, want) => {
      [true, 3, 300, false, 10, true, 'medium', false]);
   eq('停止条件が既定値に', [st.autoStopEnabled, st.autoStopSec], [true, 120]);
   eq('表示が既定値に（タブの順・文字の大きさ）', [st.paneOrder, st.transcriptSize, st.memoSize, st.summarySize],
-     [['pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat'], 15, 15, 15]);
+     [['pane-sources', 'pane-transcript', 'pane-memo', 'pane-live', 'pane-summary', 'pane-chat'], 15, 15, 15] /* v0.24.164: ソースのタブ */);
 
   await browser.close();
   console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
