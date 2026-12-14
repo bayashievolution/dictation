@@ -75,6 +75,16 @@ async function sendOne(page) {
     await ctx.close();
   }
 
+  console.log('■ 同じ文が 4 回つづいたら 1 つにする（v0.24.166・実機 2026-12-14）');
+  {
+    const rep = '次に、地域の環境整備を進めていくことです。';
+    const segs = ['3つ目は、地域の環境整備を進めていくことです。', rep, rep, rep, rep].map((text) => ({ text, no_speech_prob: 0.01, avg_logprob: -0.2 }));
+    const { ctx, page } = await open(browser, { ...base, aiEnabled: false }, { groq: { status: 200, body: { text: segs.map((x) => x.text).join(''), segments: segs } } });
+    const paras = await sendOne(page);
+    eq('くり返しをまとめて出す', paras.map(p => p.text), ['3つ目は、地域の環境整備を進めていくことです。 ' + rep]);
+    await ctx.close();
+  }
+
   console.log('\n■ 整形あり（Claude 連携なし → 文字だけ Gemini で整形）');
   {
     const { ctx, page, calls } = await open(browser, { ...base, aiEnabled: true });

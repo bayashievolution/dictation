@@ -81,5 +81,16 @@ eq('声があっても、1 つのかたまりの中で相づちが繰り返さ�
 eq('相づちのあいだに文があれば、それぞれ残す', ctx.groqPickText({ segments: ['はい。', '始めます。', 'はい。'].map((x) => seg(x)) }).text, 'はい。 始めます。 はい。');
 eq('無音でも、相づちで始まる文は残す', ctx.groqPickText({ segments: [seg('はい、では始めます。')] }, { quiet: true }).text, 'はい、では始めます。');
 
+console.log('\n■ 同じ文のくり返し（v0.24.166・実機 2026-12-14）');
+if (typeof ctx.collapseRepeatedSentences !== 'function') { console.log('✕ collapseRepeatedSentences が無い'); fail++; } else {
+  const real = '3つ目は、地域の環境整備を進めていくことです。\n' + '次に、地域の環境整備を進めていくことです。\n'.repeat(4) + '発達支援学校との実験に関連しては、';
+  eq('4 回つづいた文を 1 つにする（言葉の違う前の文は残す）', ctx.collapseRepeatedSentences(real),
+     { text: '3つ目は、地域の環境整備を進めていくことです。\n次に、地域の環境整備を進めていくことです。\n発達支援学校との実験に関連しては、', removed: 3 });
+  eq('2 回は残す（本当に言い直すことがある）', ctx.collapseRepeatedSentences('大事なことを言います。大事なことを言います。').removed, 0);
+  eq('句読点・空白だけ違っても同じとみる', ctx.collapseRepeatedSentences('評価は三つあります。評価は 三つあります。評価は三つあります').text, '評価は三つあります。');
+  eq('短い相づちは見ない', ctx.collapseRepeatedSentences('はい。はい。はい。').removed, 0);
+  eq('つづいていなければ残す', ctx.collapseRepeatedSentences('評価は三つあります。次の話です。評価は三つあります。評価は三つあります。').removed, 0);
+}
+
 console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
 process.exit(fail ? 1 : 0);

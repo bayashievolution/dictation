@@ -4785,6 +4785,11 @@ async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null) 
         edges,
       });
     }
+    // v0.24.166: 同じ文が 3 回以上つづいたら 1 つにする（AI の写しつづける癖。2 回は本当に言うことがあるので残す・groq.js）
+    if (text && typeof collapseRepeatedSentences === 'function') {
+      const c = collapseRepeatedSentences(text);
+      if (c.removed) { diagLog.info(`同じ文のくり返しを ${c.removed} 個まとめた（${engine}）`); text = c.text; }
+    }
     if (text && text.trim() && isFillerOnly(text) && isFillerOnly(previousParagraphText(targetEl))) {
       // v0.24.34: 相づちだけのチャンクが続いたら、2つ目以降は出さない（判断根拠は isFillerOnly）
       diagLog.info(`相づちだけのチャンクが続いたので表示しない（${text.trim().slice(0, 20)}）`);

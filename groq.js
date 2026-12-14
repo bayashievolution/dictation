@@ -101,6 +101,36 @@ function groqPickText(data, opts = {}) {
 }
 
 /**
+ * 同じ文が 3 回以上つづけて出たら 1 つにする (v0.24.166)
+ * 実機 2026-12-14（やっさん）:「次に、地域の環境整備を進めていくことです。」が 4 行つづいた。実際には 1 回しか言っていない。
+ * Whisper（と、音声を聞く AI 全般）は、言葉がとぎれたところで直前の文を写しつづける癖がある。
+ * 人が本当にくり返すこともあるので、見分けはこう決めた:
+ *   - 15〜20 秒ほどのかたまりの中で、**まったく同じ文**を 3 回以上つづけて言うことは、講義・会議ではまず無い → 1 つにする
+ *   - 2 回は残す（「大事なので 2 回言います」・言い直しは本当にある。落とすと言ったことが消える）
+ *   - 短い文（句読点を除いて 6 字未満。「はい。」「そうですね。」）は見ない。相づちの扱いは groqPickText と isFillerOnly にまかせる
+ *   - 句読点・空白の違いは同じとみる（AI が句読点だけ変えて写すことがある）
+ * 1 字でも言葉が違う文（「3つ目は、〜」と「次に、〜」）は別の文として残す。言い直しかもしれないため
+ * @returns {{text: string, removed: number}}
+ */
+function collapseRepeatedSentences(text, minRun = 3) {
+  const src = String(text || '');
+  const parts = src.match(/[^。！？!?\n]+[。！？!?]*\n?|\n/g);
+  if (!parts) return { text: src, removed: 0 };
+  const key = (x) => x.replace(/[\s、。，．,.!！?？「」『』・…]/g, '');
+  const out = [];
+  let removed = 0;
+  for (let i = 0; i < parts.length;) {
+    const k = key(parts[i]);
+    let j = i + 1;
+    if (k.length >= 6) while (j < parts.length && key(parts[j]) === k) j++;
+    if (j - i >= minRun) { out.push(parts[i]); removed += j - i - 1; }
+    else for (let x = i; x < j; x++) out.push(parts[x]);
+    i = j;
+  }
+  return { text: removed ? out.join('').replace(/\n{3,}/g, '\n\n') : src, removed };
+}
+
+/**
  * @param {object} args
  * @param {string} args.apiKey
  * @param {Blob}   args.audioBlob   本体の録音のかたまり（webm/opus のまま送れる）
