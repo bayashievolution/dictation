@@ -3949,3 +3949,14 @@ p.settings-lead { margin: -2px 0 8px; }
 .src-url-add { flex: none; white-space: nowrap; padding: 6px 14px; font-size: 13px; }
 .src-url-add:disabled { opacity: .4; cursor: default; }
 .src-sub .src-host { color: var(--text-faint); }
+/* v0.24.168: 貼り付けたテキストを資料に（見本 https://claude.ai/artifact/JVnaCXSdQyvGH7195WY3jp のまま） */
+.src-paste { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text-faint); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.src-paste:hover { border-color: var(--heading); color: var(--text-muted); }
+.src-paste[aria-expanded="true"] { border-color: var(--heading); }
+.src-paste:focus-visible { outline: 2px solid var(--heading); outline-offset: 2px; }
+.src-paste-box { margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.src-paste-box textarea { display: block; width: 100%; box-sizing: border-box; min-height: 120px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.6; padding: 8px 10px; outline: none; }
+.src-paste-box textarea:focus { border-color: var(--heading); }
+.src-paste-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.src-paste-actions .btn { padding: 6px 14px; font-size: 13px; }
+.src-paste-actions .btn:disabled { opacity: .4; cursor: default; }

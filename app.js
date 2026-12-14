@@ -8978,6 +8978,25 @@ function renderSources({ animated = true } = {}) {
   revealSettingRow(list, items.length > 0, animated);
 }
 /** 資料を入れる（ファイルを選ぶ・落とし込む） */
+/**
+ * 貼り付けたテキストを資料にする (v0.24.168・やっさんの指定「張り付けたテキストをソースにする」)
+ * 名前は最初の行（24 字まで）。中身はテキストのファイルと同じ道を通す（字を残す → 語と要点を拾う）
+ */
+function addSourceText(raw) {
+  const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
+  const s = getActiveSession();
+  if (!s || !text) return false;
+  const first = (text.split('\n').find((l) => l.trim()) || '').trim();
+  const name = first.length > 24 ? first.slice(0, 24) + '…' : first;
+  if (!Array.isArray(s.sources)) s.sources = [];
+  const x = { id: 'src_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, kind: 'text', pasted: true, size: '', status: 'reading', on: true, terms: [], gist: '', addedAt: Date.now() };
+  s.sources.push(x);
+  clearNotionUploadedMark(s);
+  persistSessions();
+  renderSources();
+  readSourceInBackground(s.id, x.id, new File([text], name + '.txt', { type: 'text/plain' }));
+  return true;
+}
 function addSourceFiles(files) {
   const s = getActiveSession();
   if (!s || !files || !files.length) return;
@@ -11380,6 +11399,37 @@ if (els.btnContext) els.btnContext.addEventListener('click', openContextModal);
     input.addEventListener('change', () => { addSourceFiles([...input.files]); input.value = ''; });
   }
   // v0.24.167: URL の欄。形が URL になるまで「追加」は押せない（SUMADO の「入れてすぐ決める行」と同じ）
+  // v0.24.168: テキストを貼り付ける。押すと欄が開く（reveal）。中身が空なら「追加」は押せない
+  const pBtn = document.getElementById('src-paste'), pBox = document.getElementById('src-paste-box'), pText = document.getElementById('src-paste-text');
+  const pAdd = document.getElementById('src-paste-add'), pCancel = document.getElementById('src-paste-cancel');
+  if (pBtn && pBox && pText && pAdd) {
+    const sync = () => { pAdd.disabled = !pText.value.trim(); };
+    const openBox = (text) => {
+      if (text != null) pText.value = text;
+      sync();
+      if (pBox.hidden) { pBtn.setAttribute('aria-expanded', 'true'); revealSettingRow(pBox, true, true); }
+      setTimeout(() => pText.focus(), 50);
+    };
+    const closeBox = () => {
+      pBtn.setAttribute('aria-expanded', 'false');
+      // たたみ終わってから空にする（たたむあいだに字がいきなり消えないように）
+      Promise.resolve(window.Motion ? Motion.reveal(pBox, false) : (pBox.hidden = true)).then(() => { if (pBox.hidden) { pText.value = ''; sync(); } });
+    };
+    pBtn.addEventListener('click', () => (pBox.hidden ? openBox() : closeBox()));
+    pText.addEventListener('input', sync);
+    if (pCancel) pCancel.addEventListener('click', closeBox);
+    pAdd.addEventListener('click', () => { if (addSourceText(pText.value)) closeBox(); });
+    // ソースのタブを見ているとき、字を入れる欄の外で Ctrl+V したら、貼り付けの欄を開いてそこに入れる（見本どおり）
+    document.addEventListener('paste', (e) => {
+      if (!els.paneSources || !els.paneSources.classList.contains('active')) return;
+      const t = e.target;
+      if (t && t.closest && t.closest('input, textarea, [contenteditable=""], [contenteditable="true"], .modal:not(.modal-embed)')) return;
+      const text = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (!text || !text.trim()) return;
+      e.preventDefault();
+      openBox(text);
+    });
+  }
   const urlIn = document.getElementById('src-url-input'), urlAdd = document.getElementById('src-url-add');
   if (urlIn && urlAdd) {
     const sync = () => { urlAdd.disabled = !(typeof normalizeSourceUrl === 'function' && normalizeSourceUrl(urlIn.value)); };

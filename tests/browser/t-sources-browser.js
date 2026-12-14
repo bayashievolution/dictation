@@ -156,6 +156,57 @@ function makeZip(files) {
     await p2.close();
   }
 
+  console.log('\n■ 貼り付けたテキストを資料にする（v0.24.168）');
+  {
+    const c4 = await browser.newContext({ viewport: { width: 440, height: 900 } });
+    await c4.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(PAGE).origin });
+    const p4 = await c4.newPage();
+    p4.on('pageerror', e => { console.log('✕ ページで例外: ' + e.message); fail++; });
+    const asked = [];
+    await p4.route('**/generativelanguage.googleapis.com/**', (r) => {
+      if (r.request().method() === 'GET') return r.fulfill({ contentType: 'application/json', body: '{"models":[]}' });
+      asked.push(JSON.stringify(JSON.parse(r.request().postData() || '{}').contents || ''));
+      r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"terms":["向本班","特一"],"gist":"打ち合わせのメモ。"}' }] }, finishReason: 'STOP' }] }) });
+    });
+    await p4.goto(PAGE);
+    await p4.evaluate(() => { localStorage.clear(); localStorage.setItem('dictation:settings', JSON.stringify({ inputMode: 'web-speech', geminiEnabled: true, apiKey: 'A', claudeCode: false })); indexedDB.deleteDatabase('dictation-sources'); });
+    await p4.reload();
+    await p4.waitForTimeout(1200);
+    await p4.click('.inner-tab[data-pane="pane-sources"]');
+    await p4.waitForTimeout(500);
+    eq('「テキストを貼り付ける」は URL の欄の下・欄はたたんである', await p4.evaluate(() => [document.getElementById('src-url').nextElementSibling.id, document.getElementById('src-paste-box').hidden]), ['src-paste', true]);
+    await p4.click('#src-paste');
+    await p4.waitForTimeout(600);
+    eq('押すと欄が開き、空なら「追加」は押せない', await p4.evaluate(() => [!document.getElementById('src-paste-box').hidden, document.getElementById('src-paste-add').disabled, document.activeElement.id]), [true, true, 'src-paste-text']);
+    await p4.fill('#src-paste-text', '\n  第3回 校内研修会 打ち合わせメモ\n・機材係: 向本班 4 名\n・会場: 特一');
+    await p4.click('#src-paste-add');
+    await p4.waitForFunction(() => getActiveSession().sources.length === 1 && getActiveSession().sources[0].status === 'ok', null, { timeout: 10000 });
+    await p4.waitForTimeout(1200);
+    eq('名前は最初の行・TXT の行になり、欄はたたまれて空になる', await p4.evaluate(() => [getActiveSession().sources[0].name, document.querySelector('#src-list .src-type').textContent, document.getElementById('src-paste-box').hidden, document.getElementById('src-paste-text').value]),
+       ['第3回 校内研修会 打ち合わせメモ', 'TXT', true, '']);
+    eq('中身を残し、語と要点を拾う（AI に中身が渡る）', [await p4.evaluate(async () => sourceTextGet(getActiveSession().id, getActiveSession().sources[0].id)), asked.some((x) => x.includes('向本班 4 名')), await p4.evaluate(() => getActiveSession().sources[0].terms)],
+       ['第3回 校内研修会 打ち合わせメモ\n・機材係: 向本班 4 名\n・会場: 特一', true, ['向本班', '特一']]);
+    /* 欄の外で本物の Ctrl+V */
+    await p4.evaluate(() => navigator.clipboard.writeText('長い名前のテキストです。最初の行が二十四字をこえるときは切ります\n二行目'));
+    await p4.click('#pane-sources .field-group-title');
+    await p4.keyboard.press('Control+V');
+    await p4.waitForTimeout(700);
+    eq('ソースのタブで欄の外に Ctrl+V すると、欄が開いて中身が入る', await p4.evaluate(() => [!document.getElementById('src-paste-box').hidden, document.getElementById('src-paste-text').value.startsWith('長い名前')]), [true, true]);
+    await p4.click('#src-paste-cancel');
+    await p4.waitForTimeout(700);
+    eq('キャンセルで閉じて、何も増えない', await p4.evaluate(() => [document.getElementById('src-paste-box').hidden, getActiveSession().sources.length]), [true, 1]);
+    await p4.click('.inner-tab[data-pane="pane-memo"]');
+    await p4.waitForTimeout(500);
+    await p4.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+    await p4.keyboard.press('Control+V');
+    await p4.waitForTimeout(300);
+    await p4.click('.inner-tab[data-pane="pane-sources"]');
+    await p4.waitForTimeout(500);
+    eq('ほかのタブでの Ctrl+V は、ソースに入れない', await p4.evaluate(() => document.getElementById('src-paste-box').hidden), true);
+    eq('名前は 24 字で切る', await p4.evaluate(() => { addSourceText('長い名前のテキストです。最初の行が二十四字をこえるときは切ります\n二行目'); return getActiveSession().sources[1].name; }), '長い名前のテキストです。最初の行が二十四字をこえ…');
+    await c4.close();
+  }
+
   console.log('\n■ URL の資料・PDF を Claude Code で読む（v0.24.167・新しい連携アプリ）');
   {
     const p3 = await browser.newPage({ viewport: { width: 440, height: 900 } });
