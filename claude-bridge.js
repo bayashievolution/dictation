@@ -352,14 +352,15 @@ function claudeNativePortSend(msg, waitMs) {
  * ブリッジに投げる。**例外は投げない。** 失敗は戻り値で返す
  * @returns {Promise<{ok:boolean, text?:string, error?:string}>}
  */
-async function claudeBridgeRun(prompt, { url = CLAUDE_BRIDGE_URL, signal, effort, timeoutMs, session = false } = {}) {
+async function claudeBridgeRun(prompt, { url = CLAUDE_BRIDGE_URL, signal, effort, timeoutMs, session = false, file = null } = {}) {
   if (!prompt || !prompt.trim()) return { ok: false, error: 'プロンプトが空です' };
   // v0.24.23: 呼び出しごとの調整（リアルタイム要約だけが使う）。古いホストは黙って無視する
   // v0.24.53: session … 会話を切らずに呼ぶ（ライブ整形・見出し追加）。古いホスト・サーバーは無視して毎回起動する
   const tune = {
     ...(effort ? { effort } : {}),
     ...(timeoutMs ? { timeoutMs } : {}),
-    ...(session ? { session: true } : {}),
+    ...(session && !file ? { session: true } : {}),
+    ...(file ? { file } : {}),   // v0.24.167: 資料の PDF。claudeBridgeReadFile から（連携が分かる版かを先に確かめる）
   };
 
   /* v0.24.21: 拡張ならインストール式の口を先に使う。
@@ -402,6 +403,24 @@ async function claudeBridgeRunHttp(prompt, { url = CLAUDE_BRIDGE_URL, signal, tu
     return { ok: false, error: (data && data.error) || `中継がエラーを返しました (${res.status})` };
   }
   return { ok: true, text: claudeBridgeUnfence(data.text), seconds: data.seconds, via: 'http' };
+}
+
+/**
+ * 資料のファイル（PDF）を Claude Code に読ませる (v0.24.167)
+ * 古い連携アプリはファイルを知らず、黙って字の頼みだけ流す（「source.pdf を読んで」だけが届き、無いと言われる）。
+ * なので、先に連携の版を見て、ファイルが分からなければ送らない（unsupported を返す。呼ぶ側が Gemini に回すか、入れ直しを頼む）
+ * @param {string} prompt
+ * @param {{ext:string, base64:string}} file
+ */
+async function claudeBridgeReadFile(prompt, file, opts = {}) {
+  const h = await claudeBridgeHealth(opts);
+  if (!h || !h.ok) return { ok: false, error: (h && h.error) || 'Claude Code の連携に繋がりません' };
+  if (!(Array.isArray(h.features) && h.features.includes('file'))) {
+    return { ok: false, unsupported: true, error: h.via === 'native'
+      ? 'PDF を Claude Code で読むには、連携アプリの入れ直しが必要です（「連携アプリをダウンロード」から）'
+      : 'PDF を Claude Code で読むには、start.bat を起動し直してください' };
+  }
+  return claudeBridgeRun(prompt, { ...opts, file, timeoutMs: opts.timeoutMs || 300000 });
 }
 
 /** 中継が生きているか。claude は起動しないので速い */

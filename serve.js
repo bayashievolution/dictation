@@ -9,7 +9,7 @@ const path = require('path');
 const { exec } = require('child_process');
 // v0.24.21: claude を呼ぶ部分は claude-runner.js に切り出した（拡張のホストと共有する）
 const {
-  CLAUDE_MAX_CHARS, runClaude, checkClaudeAuth, claudeInvocationName, setLogger,
+  CLAUDE_MAX_CHARS, runClaude, runClaudeWithFile, checkClaudeAuth, claudeInvocationName, setLogger,
   runClaudeSession,
 } = require('./claude-runner.js');
 setLogger((msg) => console.log('  ' + msg));
@@ -86,7 +86,7 @@ async function handleClaudeApi(req, res, urlPath) {
       invocation: claudeInvocationName(),
       version: SERVER_VERSION,
       auth,
-      features: ['effort', 'timeout', 'session'],   // v0.24.23 / session は v0.24.53
+      features: ['effort', 'timeout', 'session', 'file'],   // v0.24.23 / session は v0.24.53 / file（資料の PDF）は v0.24.167
     });
     return true;
   }
@@ -98,7 +98,8 @@ async function handleClaudeApi(req, res, urlPath) {
 
   let payload;
   try {
-    payload = JSON.parse(await readBody(req, CLAUDE_MAX_CHARS * 2));
+    // v0.24.167: 資料の PDF（20MB まで）を base64 で受けるので、上限をそのぶん広げる
+    payload = JSON.parse(await readBody(req, CLAUDE_MAX_CHARS * 2 + 28 * 1024 * 1024));
   } catch (e) {
     sendJson(res, 400, { ok: false, error: e.message });
     return true;
@@ -114,7 +115,8 @@ async function handleClaudeApi(req, res, urlPath) {
   // v0.24.23: リアルタイム要約は考える量を減らし、長く待つ（claude-runner.js の claudeRunOptions）
   // v0.24.53: ライブ整形は会話を切らずに呼ぶ（serve.js は立ちっぱなしなので、そのまま claude を待たせておける）
   const opts = { effort: payload.effort, timeoutMs: payload.timeoutMs };
-  const r = payload.session ? await runClaudeSession(prompt, opts) : await runClaude(prompt, opts);
+  const r = payload.file ? await runClaudeWithFile(prompt, payload.file, opts)
+    : payload.session ? await runClaudeSession(prompt, opts) : await runClaude(prompt, opts);
   const sec = ((Date.now() - started) / 1000).toFixed(1);
   if (r.ok) {
     console.log(`  [claude] ${prompt.length}字 → ${r.text.length}字 (${sec}秒${r.session ? "・会話を続けて" : ""})`);
@@ -136,11 +138,43 @@ const MIME = {
   '.ico': 'image/x-icon',
 };
 
+/**
+ * ブラウザ版で、URL の資料を代わりに取ってくる (v0.24.167)
+ * ページの中からは、別のサイトを読めない（CORS）。拡張はサイトごとの許可で直接読むが、ブラウザ版にはその手段が無い。
+ *   - http(s) だけ。この PC の中・家や学校の中の機械（127.*・10.*・192.168.* など）は取りに行かない
+ *     （ほかのサイトのページから、ここを踏み台にされないように。返事に CORS の許可も付けない）
+ *   - 20MB まで
+ * ログインが要るページは読めない（サーバーは Chrome のログインを持っていない）
+ */
+const SOURCE_URL_MAX = 20 * 1024 * 1024;
+function isPrivateHost(h) {
+  const x = String(h || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return x === 'localhost' || x.endsWith('.local') || x === '::1' || /^127\./.test(x) || /^10\./.test(x) || /^192\.168\./.test(x)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(x) || /^169\.254\./.test(x) || /^0\./.test(x) || /^f[cd]/.test(x);
+}
+async function handleSourceUrl(req, res) {
+  const q = new URL(req.url, 'http://127.0.0.1').searchParams.get('u') || '';
+  let u;
+  try { u = new URL(q); } catch (_) { sendJson(res, 400, { ok: false, error: 'URL の形が違います' }); return; }
+  if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) { sendJson(res, 400, { ok: false, error: 'この URL は読めません' }); return; }
+  try {
+    const r = await fetch(u.href, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (dictation)' } });
+    if (isPrivateHost(new URL(r.url).hostname)) { sendJson(res, 400, { ok: false, error: 'この URL は読めません' }); return; }
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > SOURCE_URL_MAX) { sendJson(res, 413, { ok: false, error: '大きすぎます' }); return; }
+    res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream', 'X-Final-Url': r.url, 'Cache-Control': 'no-store' });
+    res.end(buf);
+  } catch (e) {
+    sendJson(res, 502, { ok: false, error: 'ページに繋がりませんでした' });
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     let urlPath = decodeURIComponent(req.url.split('?')[0]);
     // v0.24.0: Claude Code ブリッジ。ファイル配信より先に見る
     if (await handleClaudeApi(req, res, urlPath)) return;
+    if (urlPath === '/api/source-url') { await handleSourceUrl(req, res); return; }   // v0.24.167
     if (urlPath === '/') urlPath = '/index.html';
     const filePath = path.join(ROOT, urlPath);
     const normalizedRoot = path.resolve(ROOT);

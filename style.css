@@ -3940,3 +3940,12 @@ p.settings-lead { margin: -2px 0 8px; }
 .src-terms { display: flex; flex-wrap: wrap; gap: 6px; }
 .src-terms span { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--bg-subtle); border: 1px solid var(--border); color: var(--text); }
 .src-row.off .src-name, .src-row.off .src-type { opacity: .5; }
+/* v0.24.167: URL の欄（見本 https://claude.ai/artifact/9mywDL3FPribaHbnYDUnHv のまま） */
+.src-url { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.src-url:focus-within { border-color: var(--heading); }
+.src-url-icon { color: var(--text-muted); display: inline-flex; flex: none; }
+.src-url input { flex: 1; min-width: 0; border: none; background: none; color: var(--text); font: inherit; font-size: 14px; padding: 6px 0; outline: none; }
+.src-url input::placeholder { color: var(--text-faint); }
+.src-url-add { flex: none; white-space: nowrap; padding: 6px 14px; font-size: 13px; }
+.src-url-add:disabled { opacity: .4; cursor: default; }
+.src-sub .src-host { color: var(--text-faint); }

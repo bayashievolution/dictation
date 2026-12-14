@@ -72,7 +72,7 @@ async function handle(msg) {
     const auth = await runner.checkClaudeAuth();
     // features: この版のホストが分かる依頼の調整。アプリは無ければ「入れ直して」と言う (v0.24.23)
     return { ok: true, version: hostVersion(), invocation: runner.claudeInvocationName(), auth, via: 'native',
-             features: ['effort', 'timeout', 'session'] };
+             features: ['effort', 'timeout', 'session', 'file'] };   // v0.24.167: file … 資料の PDF を渡せる
   }
   if (type === 'run') {
     const prompt = String((msg && msg.prompt) || '');
@@ -83,7 +83,9 @@ async function handle(msg) {
     const started = Date.now();
     // v0.24.23: リアルタイム要約は考える量を減らし、長く待つ（claude-runner.js の claudeRunOptions）
     const opts = { effort: msg.effort, timeoutMs: msg.timeoutMs };
-    const r = msg.session ? await runner.runClaudeSession(prompt, opts) : await runner.runClaude(prompt, opts);
+    // v0.24.167: 資料のファイル（PDF）を読ませる。会話を続ける形（session）では渡さない
+    const r = msg.file ? await runner.runClaudeWithFile(prompt, msg.file, opts)
+      : msg.session ? await runner.runClaudeSession(prompt, opts) : await runner.runClaude(prompt, opts);
     const seconds = Number(((Date.now() - started) / 1000).toFixed(1));
     return r.ok ? { ok: true, text: r.text, seconds } : { ok: false, error: r.error, seconds };
   }

@@ -27,6 +27,7 @@ if [ -n "$FAKE_FAIL" ]; then echo "Failed to authenticate: OAuth session expired
 if [ -n "$OLD_CLAUDE" ] && [ "$2" = "--effort" ]; then echo "error: unknown option '--effort'" >&2; exit 1; fi
 case "$*" in *stream-json*) exec "${process.execPath}" "$(dirname "$0")/fake-session.js" "$@";; esac
 if [ -n "$ECHO_ARGS" ]; then echo "ARGS:$*"; cat >/dev/null; exit 0; fi
+if [ -n "$FAKE_READ" ]; then echo "ARGS:$*|DIR:$(pwd)|LS:$(ls)|HEAD:$(head -c 8 source.pdf 2>/dev/null)|ASK:$(head -c 60)"; exit 0; fi
 printf '答え:'; cat
 `, { mode: 0o755 });
 // v0.24.53: 会話を切らずに使うとき（stream-json）の偽物。1行受け取るたびに、何回目か・自分の pid を付けて返す。
@@ -162,7 +163,21 @@ function ask(msg, env = {}, raw = null) {
   }
   {
     const r = await ask({ type: 'health' });
-    eq('health は分かる調整を返す（アプリが入れ直しを促す目印）', r.reply.features, ['effort', 'timeout', 'session']);
+    eq('health は分かる調整を返す（アプリが入れ直しを促す目印）', r.reply.features, ['effort', 'timeout', 'session', 'file']);
+  }
+  console.log('\n■ 資料の PDF を読ませる（v0.24.167）');
+  {
+    const pdf = Buffer.from('%PDF-1.4 test').toString('base64');
+    const r = await ask({ type: 'run', prompt: '字にして', file: { ext: 'pdf', base64: pdf } }, { FAKE_READ: '1' });
+    const m = /^ARGS:(.*)\|DIR:(.*)\|LS:(.*)\|HEAD:(.*)\|ASK:(.*)$/.exec(r.reply.text || '') || [];
+    eq('読むこと（Read）だけ許して呼ぶ', m[1], '-p --allowedTools Read');
+    eq('空のフォルダに source.pdf だけを置き、そこで動かす', [m[3], m[4]], ['source.pdf', '%PDF-1.4']);
+    eq('頼みの頭で、そのファイルを読むよう言う', (m[5] || '').includes('このフォルダにある source.pdf を'), true);
+    eq('終わったらフォルダごと消す', !!m[2] && !fs.existsSync(m[2]), true);
+  }
+  {
+    const r = await ask({ type: 'run', prompt: 'x', file: { ext: '../../evil', base64: 'eA==' } }, { FAKE_READ: '1' });
+    eq('PDF 以外は受け取らない（名前はこちらで決める）', [r.reply.ok, /渡せません/.test(r.reply.error || '')], [false, true]);
   }
   {
     const { claudeRunOptions } = require(path.join(SRC, 'claude-runner.js'));

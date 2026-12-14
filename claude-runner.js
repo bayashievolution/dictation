@@ -93,8 +93,14 @@ function claudeExtraArgs({ effort }) {
 
 function runClaudeOnce({ cmd, args }, prompt, opts) {
   const { effort, timeoutMs } = claudeRunOptions(opts);
+  // v0.24.167: 資料のファイルを読ませるときだけ、そのフォルダで動かし、読むこと（Read）だけ許す（runClaudeWithFile）。
+  // cwd・readOnly はこのファイルの中からしか渡さない（外から来た値をそのまま使わない）
+  const fileDir = opts && opts._fileDir;
   const full = [];
-  for (const a of args) { full.push(a); if (a === '-p') full.push(...claudeExtraArgs({ effort })); }
+  for (const a of args) {
+    full.push(a);
+    if (a === '-p') full.push(...claudeExtraArgs({ effort }), ...(fileDir ? ['--allowedTools', 'Read'] : []));
+  }
   return new Promise((resolve) => {
     let child;
     try {
@@ -108,7 +114,7 @@ function runClaudeOnce({ cmd, args }, prompt, opts) {
       // 「最後のコミットは今日なので、アップデート手順の案内は不要です」が
       // 先頭に混ざった。**要約に関係ない文が本文に入る**のは明確な事故なので、
       // 何も置いていない場所で動かす
-      child = spawn(cmd, full, { stdio: ['pipe', 'pipe', 'pipe'], cwd: os.tmpdir() });
+      child = spawn(cmd, full, { stdio: ['pipe', 'pipe', 'pipe'], cwd: fileDir || os.tmpdir() });
     } catch (e) {
       resolve({ ok: false, error: e.message, spawnFailed: true });
       return;
@@ -250,6 +256,43 @@ async function runClaude(prompt, opts) {
   return last || { ok: false, error: 'claude を実行できませんでした' };
 }
 
+
+/**
+ * 資料のファイル（いまは PDF だけ）を Claude Code に読ませる (v0.24.167)
+ *
+ * やっさん「PDFはClaudeよめるよね？」。claude -p には字しか流し込めないので、
+ * ファイルを空の一時フォルダに置き、そのフォルダで claude を動かして「source.pdf を読んで」と頼む。
+ *   - 置くのは毎回新しく作ったフォルダ。名前はこちらで決める（送られてきた名前は使わない。../ などでほかの場所に書かないため）
+ *   - 許すのは読むこと（Read）だけ。書く・コマンドを動かすことは許さない
+ *   - WSL の claude でも、wsl はいまのフォルダ（Windows 側）を /mnt/c/… に直して始めるので、同じ「source.pdf」で届く
+ *     （場所を書き換える処理を足さずに済む。実機で確かめるまでは推測）
+ *   - 終わったら（失敗しても）フォルダごと消す
+ * @param {string} prompt
+ * @param {{ext:string, base64:string}} file
+ * @returns {Promise<{ok:boolean, text?:string, error?:string}>}
+ */
+const CLAUDE_FILE_EXTS = new Set(['pdf']);
+const CLAUDE_FILE_MAX_BYTES = 20 * 1024 * 1024;
+async function runClaudeWithFile(prompt, file, opts) {
+  const ext = String((file && file.ext) || '').toLowerCase();
+  if (!CLAUDE_FILE_EXTS.has(ext)) return { ok: false, error: `この種類のファイルは渡せません（${ext || '種類なし'}）` };
+  const buf = Buffer.from(String((file && file.base64) || ''), 'base64');
+  if (!buf.length) return { ok: false, error: 'ファイルが空です' };
+  if (buf.length > CLAUDE_FILE_MAX_BYTES) return { ok: false, error: 'ファイルが大きすぎます（20MB まで）' };
+  const fs = require('fs'), path = require('path');
+  let dir = '';
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dictation-source-'));
+    const name = 'source.' + ext;
+    fs.writeFileSync(path.join(dir, name), buf);
+    const p = `このフォルダにある ${name} を Read で読んでから、次の頼みに答えてください。ほかのファイルは読まない。\n\n${prompt}`;
+    return await runClaude(p, { ...(opts || {}), _fileDir: dir });
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  } finally {
+    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) { /* 消せなくても返事は返す */ } }
+  }
+}
 
 /**
  * Claude Code にサインインする (v0.24.21)
@@ -461,7 +504,7 @@ function claudeInvocationName() { return claudeInvocation ? claudeInvocation.cmd
 
 module.exports = {
   CLAUDE_MAX_CHARS, CLAUDE_TIMEOUT_MS, claudeRunOptions,
-  runClaude, checkClaudeAuth, claudeAuthLogin, claudeInvocationName, setLogger,
+  runClaude, runClaudeWithFile, checkClaudeAuth, claudeAuthLogin, claudeInvocationName, setLogger,
   runClaudeSession, closeClaudeSessions, ClaudeSession, parseSessionLine, sessionMessageLine, sessionArgs,
   SESSION_MAX_TURNS, SESSION_MAX_CHARS,
 };

@@ -8933,9 +8933,9 @@ function sourceTermsOf(s) {
 function sourceEngineName() {
   return typeof claudeBridgeIsEnabled === 'function' && claudeBridgeIsEnabled() ? 'Claude Code' : 'Gemini';
 }
-const SOURCE_TYPE_LABEL = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PPT', text: 'TXT' };
+const SOURCE_TYPE_LABEL = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', pptx: 'PPT', text: 'TXT', web: 'WEB' };
 function sourceSubText(x) {
-  if (x.status === 'reading') return ['busy', '読み込み中…'];
+  if (x.status === 'reading') return ['busy', x.url ? 'ページを読んでいます…' : '読み込み中…'];
   if (x.status === 'picking') return ['busy', `${x.size ? x.size + '・' : ''}語を拾っています（${x.engine || sourceEngineName()}）`];
   if (x.status === 'error') return ['ng', x.error || '読み込めませんでした'];
   return ['', `${x.size ? x.size + '・' : ''}語を ${(x.terms || []).length} 個`];
@@ -8946,8 +8946,8 @@ function sourceRowHtml(x) {
   return `<div class="src-head">
       <button type="button" class="clear-chip" data-src-del aria-label="${escapeHtml(x.name)} を消す">${glyph('sm-xmark', 12)}</button>
       <span class="src-type">${SOURCE_TYPE_LABEL[x.kind] || ''}</span>
-      <div class="src-text" data-src-open><div class="src-name">${escapeHtml(x.name)}</div><div class="src-sub ${cls}">${escapeHtml(sub)}</div></div>
-      <label class="field-row src-toggle"><input type="checkbox" data-src-on ${x.on !== false ? 'checked' : ''} ${x.status !== 'ok' ? 'disabled' : ''} aria-label="使う"><span>使う</span></label>
+      <div class="src-text" data-src-open><div class="src-name">${escapeHtml(x.name)}</div><div class="src-sub ${cls}">${x.host && x.status === 'ok' ? `<span class="src-host">${escapeHtml(x.host)}・</span>` : ''}${escapeHtml(sub)}</div></div>
+      <label class="field-row src-toggle"><input type="checkbox" data-src-on ${x.on !== false && x.status !== 'error' ? 'checked' : ''} ${x.status !== 'ok' ? 'disabled' : ''} aria-label="使う"><span>使う</span></label>
     </div>
     <div class="src-detail" hidden>${x.gist ? `<p>${escapeHtml(x.gist)}</p>` : ''}<div class="src-terms">${(x.terms || []).map((t) => `<span>${escapeHtml(t)}</span>`).join('')}</div></div>`;
 }
@@ -8995,7 +8995,72 @@ function addSourceFiles(files) {
   renderSources();
 }
 /** 後ろで読む: 字を取り出す（PDF は Gemini）→ 字を残す → 語と要点を拾う（Gemini か Claude Code） */
-async function readSourceInBackground(sid, id, file) {
+/**
+ * PDF の字を取り出す (v0.24.167)。Claude Code を使う設定なら、まず Claude Code に読ませる（連携アプリにファイルを渡す）。
+ * 連携アプリが古くてファイルを渡せないときだけ、Gemini のキーがあれば Gemini で読む（なければ入れ直しを頼む字を出す）
+ */
+const SOURCE_PDF_PROMPT = 'この PDF の本文を、そのまま字にして返してください。見出し・箇条書き・表の中の字も、読む順に。図や写真の中の字も読めれば入れる。要約しない。前置き・説明は付けない。';
+async function sourcePdfToText(base64, name) {
+  if (sourceEngineName() === 'Claude Code' && typeof claudeBridgeReadFile === 'function') {
+    const r = await claudeBridgeReadFile(`${SOURCE_PDF_PROMPT}\n（資料の名前: ${name || ''}）`, { ext: 'pdf', base64 });
+    if (r.ok) return { text: String(r.text || '').trim(), engine: 'Claude Code' };
+    if (!r.unsupported || !geminiKey()) throw new Error(r.error || 'Claude Code で PDF を読めませんでした');
+    diagLog.info(`PDF を Gemini で読みます（${r.error}）`);
+  }
+  return { text: await pdfToTextWithGemini({ apiKey: geminiKey(), base64, fileName: name }), engine: 'Gemini' };
+}
+/**
+ * URL の中身を取ってくる (v0.24.167)。拡張は、そのサイトを読む許可（addSourceUrl で Chrome に聞いたもの）で直接読む。
+ * ブラウザ版はページから別のサイトを読めない（CORS）ので、serve.js に代わりに取ってきてもらう
+ * いつもの Chrome でログインしているページは、拡張からなら読めることが多い（credentials: include）
+ * @returns {Promise<{kind:'pdf'|'web'|'text', u8:Uint8Array, contentType:string, finalUrl:string}>}
+ */
+async function fetchSourceUrl(url) {
+  const viaServer = !(typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id);
+  let res;
+  try {
+    res = viaServer
+      ? await fetch('/api/source-url?u=' + encodeURIComponent(url))
+      : await fetch(url, { credentials: 'include', redirect: 'follow' });
+  } catch (e) {
+    throw new Error(viaServer ? 'ページを読めませんでした（start.bat のサーバーが動いているか確かめてください）' : 'ページに繋がりませんでした');
+  }
+  if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? 'このページは読めませんでした（ログインが要るページです）' : `ページを読めませんでした（${res.status}）`);
+  const contentType = res.headers.get('content-type') || '';
+  const finalUrl = res.headers.get('x-final-url') || res.url || url;
+  const kind = sourceUrlKind(contentType, finalUrl);
+  if (!kind) throw new Error('この種類のページは読めません（ページ・PDF・テキストだけ）');
+  const u8 = new Uint8Array(await res.arrayBuffer());
+  if (u8.length > SOURCE_MAX_BYTES) throw new Error('大きすぎます（18MB まで）');
+  return { kind, u8, contentType, finalUrl };
+}
+/** URL を資料に入れる（「追加」を押したとき）。そのサイトを読む許可を Chrome に聞く（はじめてのサイトだけ確認が出る） */
+async function addSourceUrl(raw) {
+  const s = getActiveSession();
+  const url = typeof normalizeSourceUrl === 'function' ? normalizeSourceUrl(raw) : null;
+  if (!s || !url) return false;
+  const host = new URL(url).hostname.replace(/^www\./, '');
+  // 押した直後（Chrome の確認はボタンを押した流れの中でしか出せない）に聞く。許可済みなら確認は出ずに通る
+  if (typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.request) {
+    let granted = false;
+    try { granted = await chrome.permissions.request({ origins: [new URL(url).origin + '/*'] }); } catch (e) { diagLog.info(`サイトの許可を聞けませんでした: ${e && e.message}`); }
+    if (!granted) {
+      if (!Array.isArray(s.sources)) s.sources = [];
+      s.sources.push({ id: 'src_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: url.replace(/^https?:\/\//, ''), url, host, kind: 'web', size: '', status: 'error', on: false, terms: [], gist: '', addedAt: Date.now(), error: 'このサイトを読む許可がありませんでした' });
+      persistSessions(); renderSources();
+      return true;
+    }
+  }
+  if (!Array.isArray(s.sources)) s.sources = [];
+  const x = { id: 'src_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: url.replace(/^https?:\/\//, ''), url, host, kind: /\.pdf($|[?#])/i.test(url) ? 'pdf' : 'web', size: '', status: 'reading', on: true, terms: [], gist: '', addedAt: Date.now() };
+  s.sources.push(x);
+  clearNotionUploadedMark(s);
+  persistSessions();
+  renderSources();
+  readSourceInBackground(s.id, x.id, null, url);
+  return true;
+}
+async function readSourceInBackground(sid, id, file, url = '') {
   const find = () => { const s = state.sessions.find((y) => y.id === sid); return s && (s.sources || []).find((y) => y.id === id); };
   const update = (patch) => {
     const x = find();
@@ -9005,10 +9070,31 @@ async function readSourceInBackground(sid, id, file) {
     if (sid === state.activeId) renderSources();
     return x;
   };
+  let name = file ? file.name : ((find() || {}).name || url);
   try {
-    let text = '', size = '';
-    if (find() && find().kind === 'pdf') {
-      text = await pdfToTextWithGemini({ apiKey: geminiKey(), base64: await fileToBase64(file), fileName: file.name });
+    let text = '', size = '', engine = sourceEngineName();
+    if (url) {
+      // v0.24.167: URL。ページなら本文の字を取り出し、PDF なら PDF として読む
+      const got = await fetchSourceUrl(url);
+      if (got.kind === 'pdf') {
+        const fname = decodeURIComponent((new URL(got.finalUrl).pathname.split('/').pop() || 'document.pdf'));
+        if (!update({ kind: 'pdf', name: fname })) return;
+        name = fname;
+        let bin = '';
+        for (let i = 0; i < got.u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, got.u8.subarray(i, i + 0x8000));
+        ({ text, engine } = await sourcePdfToText(btoa(bin), fname));
+      } else {
+        const html = decodeHtmlBytes(got.u8, got.contentType);
+        const r = got.kind === 'text' ? { title: '', text: html.trim() } : htmlToSourceText(html);
+        if (r.title && !update({ name: r.title })) return;
+        if (r.title) name = r.title;
+        text = r.text;
+        // 字がほとんど取れないのは、開いてから中身を出すページかログインの画面（本文の字が 100 字に満たない）
+        if (text.replace(/\s/g, '').length < 100) throw new Error('このページは字を読み取れませんでした（ログインが要るか、開いてから中身が出るページです）');
+      }
+      size = `${text.length.toLocaleString()}字`;
+    } else if (find() && find().kind === 'pdf') {
+      ({ text, engine } = await sourcePdfToText(await fileToBase64(file), file.name));
       size = `${text.length.toLocaleString()}字`;
     } else {
       ({ text, size } = await extractSourceText(file, find() && find().kind));
@@ -9017,14 +9103,14 @@ async function readSourceInBackground(sid, id, file) {
     if (!find()) return;
     await sourceTextPut(sid, id, text);
     if (!update({ status: 'picking', size, engine: sourceEngineName() })) return;
-    const out = await readSourceWithGemini({ apiKey: geminiKey(), fileName: file.name, text });
+    const out = await readSourceWithGemini({ apiKey: geminiKey(), fileName: name, text });
     update({ status: 'ok', terms: out.terms, gist: out.gist });
-    diagLog.info(`ソースを読み込みました: ${file.name}（${size}・語 ${out.terms.length} 個・${sourceEngineName()}）`);
+    diagLog.info(`ソースを読み込みました: ${name}（${size}・語 ${out.terms.length} 個・字は ${engine}・語は ${sourceEngineName()}）`);
     if (sid === state.activeId && typeof renderDictBar === 'function') renderDictBar();
   } catch (e) {
     const msg = String((e && e.message) || e);
-    update({ status: 'error', error: msg.length > 80 ? msg.slice(0, 80) + '…' : msg });
-    diagLog.info(`ソースを読み込めませんでした: ${file.name}: ${msg.slice(0, 160)}`);
+    update({ status: 'error', on: false, error: msg.length > 80 ? msg.slice(0, 80) + '…' : msg });
+    diagLog.info(`ソースを読み込めませんでした: ${name}: ${msg.slice(0, 160)}`);
   }
 }
 /** 質問に近いところを資料から選ぶ（使うにしているものだけ） */
@@ -11292,6 +11378,20 @@ if (els.btnContext) els.btnContext.addEventListener('click', openContextModal);
   if (add && input) {
     add.addEventListener('click', () => input.click());
     input.addEventListener('change', () => { addSourceFiles([...input.files]); input.value = ''; });
+  }
+  // v0.24.167: URL の欄。形が URL になるまで「追加」は押せない（SUMADO の「入れてすぐ決める行」と同じ）
+  const urlIn = document.getElementById('src-url-input'), urlAdd = document.getElementById('src-url-add');
+  if (urlIn && urlAdd) {
+    const sync = () => { urlAdd.disabled = !(typeof normalizeSourceUrl === 'function' && normalizeSourceUrl(urlIn.value)); };
+    urlIn.addEventListener('input', sync);
+    urlIn.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !urlAdd.disabled) { e.preventDefault(); urlAdd.click(); } });
+    urlAdd.addEventListener('click', async () => {
+      const raw = urlIn.value;
+      urlAdd.disabled = true;
+      if (await addSourceUrl(raw)) urlIn.value = '';
+      sync();
+    });
+    sync();
   }
   if (pane) {
     pane.addEventListener('dragover', (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); add && add.classList.add('drag'); } });

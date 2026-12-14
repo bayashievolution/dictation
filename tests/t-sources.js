@@ -10,7 +10,7 @@ const eq = (label, got, want) => {
 };
 const file = path.join(SRC, 'sources.js');
 if (!fs.existsSync(file)) { console.log('✕ sources.js が無い'); process.exit(1); }
-const ctx = { TextDecoder, DataView, Uint8Array, Map, Set, Blob, Response, DecompressionStream, String, Number, Math, JSON, Array, Promise, console };
+const ctx = { TextDecoder, URL, DataView, Uint8Array, Map, Set, Blob, Response, DecompressionStream, String, Number, Math, JSON, Array, Promise, console };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(file, 'utf8'), ctx);
@@ -83,6 +83,20 @@ const asFile = (buf, name) => { const b = new Blob([buf]); b.name = name; return
     { role: 'user', content: '古い' }, { role: 'user', content: 'a' }, { role: 'assistant', content: 'x'.repeat(500) },
     { role: 'user', content: 'b' }, { role: 'assistant', content: 'c' }, { role: 'assistant', content: '', thinking: true },
   ]), ['a', 'x'.repeat(300), 'b', 'c'].join('\n'));
+
+  console.log('\n■ URL の資料（v0.24.167）');
+  if (typeof ctx.normalizeSourceUrl !== 'function') { console.log('✕ URL の資料の関数が無い'); fail++; } else {
+    eq('https から書いたものはそのまま（# は外す）', ctx.normalizeSourceUrl(' https://www.mext.go.jp/a/b.htm#top '), 'https://www.mext.go.jp/a/b.htm');
+    eq('www. から書いたら https を補う', ctx.normalizeSourceUrl('www.mext.go.jp/a'), 'https://www.mext.go.jp/a');
+    eq('URL でない字・ほかの種類は入れない', [ctx.normalizeSourceUrl('こんにちは'), ctx.normalizeSourceUrl('javascript:alert(1)'), ctx.normalizeSourceUrl('file:///C:/a.pdf'), ctx.normalizeSourceUrl('')], [null, null, null, null]);
+    eq('種類: Content-Type で見る', [ctx.sourceUrlKind('application/pdf', 'x'), ctx.sourceUrlKind('text/html; charset=UTF-8', 'x.pdf'), ctx.sourceUrlKind('text/plain', 'x')], ['pdf', 'web', 'text']);
+    eq('種類: 無ければ URL の終わりで見る・画像などは読まない', [ctx.sourceUrlKind('', 'https://a.jp/b.pdf?x=1'), ctx.sourceUrlKind('', 'https://a.jp/'), ctx.sourceUrlKind('image/png', 'https://a.jp/c.png')], ['pdf', 'web', null]);
+    const sjis = Uint8Array.from([0x93, 0xC1, 0x95, 0xCA, 0x8E, 0x78, 0x89, 0x87]);
+    eq('Shift_JIS のページ（Content-Type で）', ctx.decodeHtmlBytes(sjis, 'text/html; charset=Shift_JIS'), '特別支援');
+    const meta = Buffer.concat([Buffer.from('<html><head><meta charset="shift_jis"></head><body>'), Buffer.from(sjis)]);
+    eq('Shift_JIS のページ（ページの meta で）', ctx.decodeHtmlBytes(new Uint8Array(meta), 'text/html').endsWith('特別支援'), true);
+    eq('書いていなければ UTF-8', ctx.decodeHtmlBytes(new Uint8Array(Buffer.from('特別支援')), 'text/html'), '特別支援');
+  }
 
   console.log('\n■ AI の返事を読む');
   eq('前後に字が付いていても読む', JSON.stringify(ctx.parseSourceReadJson('はい。\n{"terms":["自立活動","自立活動"," 個別の指導計画 "],"gist":"指導案です。"}\nどうぞ')), JSON.stringify({ terms: ['自立活動', '個別の指導計画'], gist: '指導案です。' }));

@@ -215,6 +215,60 @@
       .slice(-turns).map((m) => String(m.content).slice(0, each)).join('\n');
   }
 
+  /* ───────── URL の資料（v0.24.167・やっさんの指定「URLを入れて、参照先のページやPDFをソースに」） ───────── */
+  /** 入れられた字を URL に直す。http(s) 以外・形が違うものは null（「www.」から書いたものは https を補う） */
+  function normalizeSourceUrl(raw) {
+    let t = String(raw || '').trim();
+    if (!t) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(t)) t = 'https://' + t;
+    try {
+      const u = new URL(t);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+      if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
+      u.hash = '';
+      return u.href;
+    } catch (_) { return null; }
+  }
+  /** 返ってきた中身の種類（PDF・ページ・テキスト）。Content-Type が無いときは URL の終わりで見る */
+  function sourceUrlKind(contentType, url) {
+    const ct = String(contentType || '').toLowerCase();
+    if (/application\/pdf/.test(ct)) return 'pdf';
+    if (/text\/html|application\/xhtml/.test(ct)) return 'web';
+    if (/^text\//.test(ct)) return 'text';
+    if (/\.pdf($|[?#])/i.test(String(url || ''))) return 'pdf';
+    return ct ? null : 'web';
+  }
+  /**
+   * ページの字を、そのページの文字コードで読む。日本の役所・学校のページには Shift_JIS・EUC-JP がまだある
+   * （UTF-8 として読むと文字化けして、語を拾えない）。決める順: Content-Type の charset → ページの meta → UTF-8
+   */
+  function decodeHtmlBytes(u8, contentType) {
+    const pick = (cs) => { try { return cs ? new TextDecoder(cs.trim().toLowerCase()) : null; } catch (_) { return null; } };
+    let dec = pick((/charset=([^;\s]+)/i.exec(String(contentType || '')) || [])[1]);
+    if (!dec) {
+      const head = new TextDecoder('latin1').decode(u8.subarray(0, 4096));
+      dec = pick((/<meta[^>]+charset=["']?([\w-]+)/i.exec(head) || [])[1]);
+    }
+    return (dec || new TextDecoder('utf-8')).decode(u8);
+  }
+  /**
+   * ページの HTML から、本文の字と題を取り出す（ブラウザの DOMParser を使う。スクリプトは動かない）
+   * メニュー・ヘッダー・フッターなど本文でないところは外す。本文らしい場所（article・main）があればそこだけ
+   * @returns {{title:string, text:string}}
+   */
+  function htmlToSourceText(html) {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const title = ((doc.querySelector('meta[property="og:title"]') || {}).content || doc.title || '').trim();
+    doc.querySelectorAll('script,style,noscript,template,svg,canvas,iframe,form,nav,header,footer,aside,[aria-hidden="true"],[hidden]').forEach((n) => n.remove());
+    const root = doc.querySelector('article') || doc.querySelector('main') || doc.querySelector('[role="main"]') || doc.body;
+    if (!root) return { title, text: '' };
+    root.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
+    root.querySelectorAll('p,div,li,dt,dd,h1,h2,h3,h4,h5,h6,tr,section,article,table,blockquote,pre,figcaption').forEach((n) => n.append('\n'));
+    root.querySelectorAll('td,th').forEach((n) => n.append('\t'));
+    const lines = root.textContent.split('\n').map((x) => x.replace(/[ \t\u00a0\u3000]+/g, ' ').trim()).filter(Boolean);
+    return { title, text: lines.join('\n') };
+  }
+
   /* ───────── 取り出した字を残す（IndexedDB） ───────── */
   const DB = 'dictation-sources', STORE = 'texts';
   let dbp = null;
@@ -247,6 +301,6 @@
 
   Object.assign(global, {
     SOURCE_MAX_BYTES, sourceKindOf, zipEntries, docxXmlToText, pptxSlideXmlToText, xlsxToText, extractSourceText, fileToBase64,
-    selectSourceExcerpts, recentChatHint, sourceTextPut, sourceTextGet, sourceTextDelete, sourceTextSweep,
+    selectSourceExcerpts, recentChatHint, normalizeSourceUrl, sourceUrlKind, decodeHtmlBytes, htmlToSourceText, sourceTextPut, sourceTextGet, sourceTextDelete, sourceTextSweep,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

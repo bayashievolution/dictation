@@ -1657,7 +1657,7 @@ function parseSourceReadJson(out) {
 
 /** PDF の本文を字にする（Gemini だけ）。図や写真の中の字も読む */
 async function pdfToTextWithGemini({ apiKey, base64, fileName }) {
-  if (!apiKey) throw new Error('PDF は Gemini API で読み込みます（Claude Code の連携では、まだ PDF を渡せません）');
+  if (!apiKey) throw new Error('PDF を読むには、Gemini API か Claude Code（新しい連携アプリ）が必要です');
   const body = {
     system_instruction: { parts: [{ text: 'この PDF の本文を、そのまま字にして返してください。見出し・箇条書き・表の中の字も、読む順に。図や写真の中の字も読めれば入れる。要約しない。前置き・説明は付けない。' }] },
     contents: [{ role: 'user', parts: [

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&family=Noto+Serif+JP:wght@400;500;600&family=M+PLUS+1p:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;600&family=Kosugi+Maru&family=Sawarabi+Gothic&family=Shippori+Mincho:wght@400;600&family=Kaisei+Opti:wght@400;500&family=Klee+One:wght@400;600&family=Yomogi&family=Source+Code+Pro:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=0.24.166" />
+  <link rel="stylesheet" href="style.css?v=0.24.167" />
 </head>
 <body>
   <div id="app">
@@ -111,6 +111,12 @@
             <span class="src-add-text"><strong>ファイルを追加</strong><small>PDF・Word・Excel・PowerPoint・テキスト</small></span>
           </button>
           <input type="file" id="src-file" multiple hidden accept=".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,application/pdf,text/plain" />
+          <!-- v0.24.167: URL の資料（ページ・PDF）。見本 https://claude.ai/artifact/9mywDL3FPribaHbnYDUnHv（やっさん「見本OK」） -->
+          <div class="src-url" id="src-url">
+            <span class="src-url-icon" data-icon="sm-link" data-icon-size="18"></span>
+            <input type="url" id="src-url-input" placeholder="URL を入れる" autocomplete="off" spellcheck="false" aria-label="資料にする URL" />
+            <button type="button" class="btn btn-primary src-url-add" id="src-url-add" disabled>追加</button>
+          </div>
           <div id="src-empty" class="empty-hint src-empty"><span class="empty-icon" data-icon="sm-book" data-icon-size="34"></span><span class="empty-text">資料を入れると、文字起こし・要約・質問に使われます</span><span class="empty-chip" id="src-chip">読み込み・Gemini</span></div>
           <div class="settings-box src-list" id="src-list" hidden></div>
         </div>
@@ -1345,23 +1351,23 @@
 
   <!-- ?v= はブラウザのキャッシュ避け。**更新のたびに manifest.json の version に合わせること**
        （v0.17.4 のまま止まっていて、HTML版で古い JS が使われうる状態だった） -->
-  <script src="icons.js?v=0.24.166"></script>
-  <script src="motion.js?v=0.24.166"></script>
-  <script src="confirm-fx.js?v=0.24.166"></script>
-  <script src="usage.js?v=0.24.166"></script>
-  <script src="claude-watch.js?v=0.24.166"></script>
-  <script src="closed-tabs.js?v=0.24.166"></script>
-  <script src="sources.js?v=0.24.166"></script>
-  <script src="gemini.js?v=0.24.166"></script>
-  <script src="groq.js?v=0.24.166"></script>
-  <script src="notion.js?v=0.24.166"></script>
-  <script src="audio-store.js?v=0.24.166"></script>
-  <script src="claude-bridge.js?v=0.24.166"></script>
-  <script src="claude-installer.js?v=0.24.166"></script>
-  <script src="live-summary.js?v=0.24.166"></script>
-  <script src="image-store.js?v=0.24.166"></script>
-  <script src="gemini-files.js?v=0.24.166"></script>
-  <script src="term-dicts.js?v=0.24.166"></script>
-  <script src="app.js?v=0.24.166"></script>
+  <script src="icons.js?v=0.24.167"></script>
+  <script src="motion.js?v=0.24.167"></script>
+  <script src="confirm-fx.js?v=0.24.167"></script>
+  <script src="usage.js?v=0.24.167"></script>
+  <script src="claude-watch.js?v=0.24.167"></script>
+  <script src="closed-tabs.js?v=0.24.167"></script>
+  <script src="sources.js?v=0.24.167"></script>
+  <script src="gemini.js?v=0.24.167"></script>
+  <script src="groq.js?v=0.24.167"></script>
+  <script src="notion.js?v=0.24.167"></script>
+  <script src="audio-store.js?v=0.24.167"></script>
+  <script src="claude-bridge.js?v=0.24.167"></script>
+  <script src="claude-installer.js?v=0.24.167"></script>
+  <script src="live-summary.js?v=0.24.167"></script>
+  <script src="image-store.js?v=0.24.167"></script>
+  <script src="gemini-files.js?v=0.24.167"></script>
+  <script src="term-dicts.js?v=0.24.167"></script>
+  <script src="app.js?v=0.24.167"></script>
 </body>
 </html>
