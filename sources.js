@@ -171,15 +171,18 @@
   /**
    * 資料の字を 600 字ほどのかたまりに分け、質問と同じ 2 文字の並び（bigram）が多いものから、budget 字まで選ぶ (v0.24.164)
    * 全部で budget に収まるなら全部。選んだかたまりは資料の中の順に戻して返す（話のつながりを崩さない）
+   * v0.24.165: recent（直前のやりとり）も手がかりにする。「それは資料にはどう書いてある？」のように
+   * 言葉の少ない質問だと、質問だけでは選べず資料の頭が渡っていた。いまの質問の語は 2 倍に数え、前の話題に引っぱられすぎないようにする
    * @param {Array<{name:string, text:string}>} docs
    * @returns {string}
    */
-  function selectSourceExcerpts(docs, question, budget = 12000) {
+  function selectSourceExcerpts(docs, question, budget = 12000, recent = '') {
     const all = (docs || []).filter((d) => d && d.text && d.text.trim());
     const total = all.reduce((n, d) => n + d.text.length, 0);
     if (total <= budget) return all.map((d) => `《${d.name}》\n${d.text.trim()}`).join('\n\n');
     const grams = (s) => { const g = new Set(); const t = String(s).replace(/\s+/g, ''); for (let i = 0; i < t.length - 1; i++) g.add(t.slice(i, i + 2)); return g; };
     const q = grams(question || '');
+    const r = grams(recent || '');
     const pieces = [];
     all.forEach((d, di) => {
       const paras = d.text.split(/\n+/);
@@ -188,7 +191,7 @@
       for (const p of paras) { if ((cur + p).length > 600 && cur) push(); cur += (cur ? '\n' : '') + p; }
       push();
     });
-    for (const p of pieces) { let n = 0; for (const g of grams(p.text)) if (q.has(g)) n++; p.score = n; }
+    for (const p of pieces) { let n = 0; for (const g of grams(p.text)) { if (q.has(g)) n += 2; else if (r.has(g)) n++; } p.score = n; }
     const chosen = [];
     let used = 0;
     for (const p of pieces.slice().sort((a, b) => b.score - a.score || a.di - b.di || a.idx - b.idx)) {
@@ -200,6 +203,16 @@
     let last = -1;
     for (const p of chosen) { if (p.di !== last) { out.push(`《${p.name}》`); last = p.di; } out.push(p.text); }
     return out.join('\n');
+  }
+
+  /**
+   * 直前のやりとりを、資料を選ぶ手がかりの字にする (v0.24.165)。新しいものから 2 往復ぶん、1 つ 300 字まで
+   * （答えは長いので、全部入れると前の答えの言葉ばかりで選んでしまう）
+   * @param {Array<{role:string, content:string}>} history
+   */
+  function recentChatHint(history, turns = 4, each = 300) {
+    return (history || []).filter((m) => m && !m.thinking && m.content && (m.role === 'user' || m.role === 'assistant'))
+      .slice(-turns).map((m) => String(m.content).slice(0, each)).join('\n');
   }
 
   /* ───────── 取り出した字を残す（IndexedDB） ───────── */
@@ -234,6 +247,6 @@
 
   Object.assign(global, {
     SOURCE_MAX_BYTES, sourceKindOf, zipEntries, docxXmlToText, pptxSlideXmlToText, xlsxToText, extractSourceText, fileToBase64,
-    selectSourceExcerpts, sourceTextPut, sourceTextGet, sourceTextDelete, sourceTextSweep,
+    selectSourceExcerpts, recentChatHint, sourceTextPut, sourceTextGet, sourceTextDelete, sourceTextSweep,
   });
 })(typeof window !== 'undefined' ? window : globalThis);

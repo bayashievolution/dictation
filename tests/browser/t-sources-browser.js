@@ -94,7 +94,9 @@ function makeZip(files) {
   await page.evaluate(async () => { switchInnerPane('pane-chat'); els.chatInput.value = '指導案には何が書いてある？'; await sendChatMessageFrom(els.chatInput, null); });
   await page.waitForTimeout(500);
   const chat = seen.chat[seen.chat.length - 1] || '';
-  eq('質問に資料が入る（使うものだけ）', [chat.includes('【入れた資料（ソース）】'), chat.includes('自立活動の指導案'), chat.includes('ルーブリックで行う')], [true, true, false]);
+  eq('質問に資料が入る（使うものだけ）', [chat.includes('【資料（ソース）】'), chat.includes('自立活動の指導案'), chat.includes('ルーブリックで行う')], [true, true, false]);
+  /* v0.24.165: 「資料」＝入れた資料（ソース）、「記録」＝文字起こし・メモ・要約 と AI に伝わる */
+  eq('資料と記録を呼び分けて伝える', [chat.includes('利用者が「資料」と言ったら、入れた資料（ソース）のことです'), chat.includes('**記録**: その会議・講義の文字起こし・メモ・要約')], [true, true]);
   await page.click('.inner-tab[data-pane="pane-sources"]');
   await page.waitForTimeout(500);
   await page.click('#src-list .src-row:nth-child(3) [data-src-del]');

@@ -73,6 +73,16 @@ const asFile = (buf, name) => { const b = new Blob([buf]); b.name = name; return
   const long = Array.from({ length: 30 }, (_, k) => (k === 17 ? '合理的配慮の提供について、学校は本人と保護者と合意形成を図る。' : `段落${k}の関係ない話です。`.repeat(30))).join('\n');
   const ex = ctx.selectSourceExcerpts([{ name: '指導案', text: long }], '合理的配慮はどう決める？', 1500);
   eq('質問の語を含むところを選ぶ・上限を守る', [ex.includes('合理的配慮の提供'), ex.length <= 1500 + 10], [true, true]);
+  /* v0.24.165: 言葉の少ない質問でも、直前のやりとりを手がかりに選ぶ */
+  const vague = ctx.selectSourceExcerpts([{ name: '指導案', text: long }], 'それ、資料だと？', 1500);
+  eq('直前のやりとりが無いと選べない（前提の確認）', vague.includes('合理的配慮の提供'), false);
+  const hint = ctx.recentChatHint([{ role: 'user', content: '合理的配慮はだれと決める？' }, { role: 'assistant', content: '記録では、保護者と話し合うと話されていました。' }]);
+  const withHint = ctx.selectSourceExcerpts([{ name: '指導案', text: long }], 'それ、資料だと？', 1500, hint);
+  eq('直前のやりとりを手がかりに選ぶ', withHint.includes('合理的配慮の提供'), true);
+  eq('やりとりは新しい 2 往復ぶん・1 つ 300 字まで・考え中は入れない', ctx.recentChatHint([
+    { role: 'user', content: '古い' }, { role: 'user', content: 'a' }, { role: 'assistant', content: 'x'.repeat(500) },
+    { role: 'user', content: 'b' }, { role: 'assistant', content: 'c' }, { role: 'assistant', content: '', thinking: true },
+  ]), ['a', 'x'.repeat(300), 'b', 'c'].join('\n'));
 
   console.log('\n■ AI の返事を読む');
   eq('前後に字が付いていても読む', JSON.stringify(ctx.parseSourceReadJson('はい。\n{"terms":["自立活動","自立活動"," 個別の指導計画 "],"gist":"指導案です。"}\nどうぞ')), JSON.stringify({ terms: ['自立活動', '個別の指導計画'], gist: '指導案です。' }));

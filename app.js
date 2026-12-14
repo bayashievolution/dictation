@@ -7991,7 +7991,7 @@ async function sendChatMessageFrom(inputEl, sendBtn) {
         transcript: getConfirmedText(),
         memo: getMemoText(),
         summary: getSummaryText(),
-        sources: await sourceExcerptsFor(session, text),   // v0.24.164: ソースの資料の、質問に近いところ
+        sources: await sourceExcerptsFor(session, text, recentChatHint(history)),   // v0.24.164: ソースの資料の、質問に近いところ（v0.24.165: 直前のやりとりも手がかりに）
       },
       history,
       question: text,
@@ -9023,13 +9023,13 @@ async function readSourceInBackground(sid, id, file) {
   }
 }
 /** 質問に近いところを資料から選ぶ（使うにしているものだけ） */
-async function sourceExcerptsFor(session, question) {
+async function sourceExcerptsFor(session, question, recent = '') {
   const docs = [];
   for (const x of (session && session.sources) || []) {
     if (x.on === false || x.status !== 'ok') continue;
     try { docs.push({ name: x.name, text: await sourceTextGet(session.id, x.id) }); } catch (_) { /* 読めなければ飛ばす */ }
   }
-  return docs.length ? selectSourceExcerpts(docs, question, 12000) : '';
+  return docs.length ? selectSourceExcerpts(docs, question, 12000, recent) : '';
 }
 /** 要約に添える資料の要点（全部の字は送らない。料金のため） */
 function sourceGistsFor(session) {
