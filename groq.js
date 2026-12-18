@@ -17,7 +17,7 @@
  */
 
 const GROQ_TRANSCRIBE_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
-const GROQ_DEFAULT_MODEL = 'whisper-large-v3';   // 比較ページの実機 1 回目はこれ。turbo は未比較
+const GROQ_DEFAULT_MODEL = 'whisper-large-v3';   // 比較ページの実機 1 回目はこれ。turbo は日本語を未比較（v0.24.177 から、large-v3 の枠を使い切ったときだけ使う）
 
 /**
  * Whisper の prompt を作る
@@ -190,11 +190,28 @@ async function transcribeAudioWithGroq({ apiKey, audioBlob, sessionContext, cont
   const prompt = groqWhisperPrompt(sessionContext && sessionContext.terms, contextHint);
   const ext = /wav/.test(audioBlob.type) ? 'wav' : /ogg/.test(audioBlob.type) ? 'ogg' : 'webm';
 
-  // 回数の上限（429）は 1 回だけ待って試し直す。録音中なので長くは待たない（次のかたまりが来る）
+  // v0.24.177: large-v3 の 1 日の枠を使い切ったら turbo で送る（Groq の無料枠はモデルごと。groqModelsToTry）
+  let lastErr = null;
+  for (const m of groqModelsToTry(model || GROQ_DEFAULT_MODEL)) {
+    try {
+      return await groqTranscribeOnce({ apiKey, audioBlob, ext, prompt, model: m, durationSec, quiet });
+    } catch (e) {
+      lastErr = e;
+      if (e.status !== 429) throw e;
+      const until = groqExhaustedUntilFrom(e.message);
+      groqMarkExhausted(m, until);
+      if (window.diagLog) window.diagLog.info(`Groq の ${m} の枠を使い切りました（${new Date(until).toLocaleTimeString()} まで使わない）`);
+    }
+  }
+  throw lastErr || new Error('Groq の回数の上限に当たり続けました');
+}
+
+/** 1 つのモデルで送る。1 分の回数の上限（RPM）だけは 1 回待って試し直す（ほかの 429 は呼び出し側が別のモデルに回す） */
+async function groqTranscribeOnce({ apiKey, audioBlob, ext, prompt, model, durationSec, quiet }) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const fd = new FormData();
     fd.append('file', audioBlob, 'chunk.' + ext);
-    fd.append('model', model || GROQ_DEFAULT_MODEL);
+    fd.append('model', model);
     fd.append('language', 'ja');
     fd.append('temperature', '0');
     fd.append('response_format', 'verbose_json');
@@ -205,17 +222,18 @@ async function transcribeAudioWithGroq({ apiKey, audioBlob, sessionContext, cont
       headers: { Authorization: 'Bearer ' + apiKey },
       body: fd,
     });
-    if (res.status === 429 && attempt === 0) {
-      const ra = Number(res.headers.get('retry-after')) || 5;
-      if (window.diagLog) window.diagLog.info(`Groq の回数の上限に当たったので ${Math.min(ra, 15)} 秒待って試し直します`);
-      await new Promise(r => setTimeout(r, Math.min(ra, 15) * 1000));
-      continue;
-    }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       // v0.24.175: 429 の本文の「Limit 7200, Used 7195」は 200 字より後ろにあることがあるので、長めに残す（describeAiFailure が上限と使った量を出す）
       const err = new Error(`Groq エラー (${res.status}): ${body.slice(0, res.status === 429 ? 500 : 200)}`);
       err.status = res.status;
+      // 1 分の回数だけは待てば戻る。録音中なので長くは待たない（次のかたまりが来る）
+      if (res.status === 429 && attempt === 0 && /requests per minute|\(RPM\)/i.test(body)) {
+        const ra = Number(res.headers.get('retry-after')) || 5;
+        if (window.diagLog) window.diagLog.info(`Groq の1分の回数の上限に当たったので ${Math.min(ra, 15)} 秒待って試し直します`);
+        await new Promise(r => setTimeout(r, Math.min(ra, 15) * 1000));
+        continue;
+      }
       throw err;
     }
     // v0.24.104: 無料枠の残りを数える（usage.js）。長さが分からなければ大きさから見積もる（本体の録音は 64kbps）
@@ -232,6 +250,46 @@ async function transcribeAudioWithGroq({ apiKey, audioBlob, sessionContext, cont
   }
   throw new Error('Groq の回数の上限に当たり続けました');
 }
+
+/*
+ * v0.24.177: モデルの枠を使い切ったことを覚えておく（やっさん「Turbo切り替えを入れる」）。
+ * 2026-12 に Groq の無料枠が 1日 100 回に減った。枠はモデルごとなので、large-v3 を使い切ったら turbo で送る。
+ * 覚えておかないと、使い切ったあとも毎回 large-v3 に 1 回断られてから turbo に送ることになり、1 分の回数を倍使う。
+ * 新しい保存キー（dictation:groqExhausted）。いつまで使わないかは Groq の「Please try again in 1h2m3s」から。読めなければ 1 時間
+ */
+const GROQ_TURBO_MODEL = 'whisper-large-v3-turbo';
+const GROQ_EXHAUSTED_KEY = 'dictation:groqExhausted';
+
+function groqExhaustedLoad() {
+  try { return JSON.parse(localStorage.getItem(GROQ_EXHAUSTED_KEY) || '{}') || {}; } catch (_) { return {}; }
+}
+function groqMarkExhausted(model, until) {
+  try {
+    const m = groqExhaustedLoad();
+    m[model] = until;
+    localStorage.setItem(GROQ_EXHAUSTED_KEY, JSON.stringify(m));
+  } catch (_) {}
+}
+/** 試す順のモデル。使い切っていないものを先に。全部使い切っていたら、いちばん早く戻るものから試す（Groq が先に戻していることもある） */
+function groqModelsToTry(primary, now = Date.now(), exhausted = groqExhaustedLoad()) {
+  const all = [primary, ...(primary === GROQ_TURBO_MODEL ? [] : [GROQ_TURBO_MODEL])];
+  const open = all.filter(m => !(exhausted[m] > now));
+  if (open.length) return open;
+  return all.slice().sort((a, b) => (exhausted[a] || 0) - (exhausted[b] || 0));
+}
+/** 429 の本文の「Please try again in 1h2m3.5s」から、使えるようになる時刻。読めなければ 1 時間後 */
+function groqExhaustedUntilFrom(msg, now = Date.now()) {
+  const m = String(msg || '').match(/try again in\s+((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i);
+  if (m && m[1]) {
+    const h = +(m[1].match(/(\d+)h/) || [0, 0])[1];
+    const mi = +(m[1].match(/(\d+)m(?!s)/) || [0, 0])[1];
+    const se = +(m[1].match(/([\d.]+)s/) || [0, 0])[1];
+    const ms = ((h * 60 + mi) * 60 + se) * 1000;
+    if (ms > 0) return now + ms;
+  }
+  return now + 60 * 60 * 1000;
+}
+window.groqModelsToTry = groqModelsToTry;
 
 window.transcribeAudioWithGroq = transcribeAudioWithGroq;
 
