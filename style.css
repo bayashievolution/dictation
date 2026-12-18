@@ -3741,8 +3741,10 @@ p.settings-lead { margin: -2px 0 8px; }
 .usage-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .usage-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; }
 .usage-features { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
-.usage-feature { display: grid; grid-template-columns: 5.5em 1fr auto; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
-.usage-feature-n { font-variant-numeric: tabular-nums; }
+.usage-feature { display: grid; grid-template-columns: 7.2em 1fr 5.6em; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.usage-feature-n { font-variant-numeric: tabular-nums; text-align: right; }
+/* v0.24.173: 名前と数の列の幅を決めておき、どの行も棒の長さの枠がそろうように（やっさん「バーの横の長さも２つそろってるときれい」） */
+.usage-feature-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .usage-bar { display: block; height: 8px; border-radius: 999px; background: var(--bg-subtle); overflow: hidden; }
 .usage-bar.thin { height: 6px; }
 .usage-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
@@ -3779,6 +3781,23 @@ p.settings-lead { margin: -2px 0 8px; }
 /* ───────── Gemini の月別のグラフ（長押し・v0.24.110） ───────── */
 .usage-box { position: relative; overflow: visible; }
 #usage-gemini-total { cursor: pointer; user-select: none; -webkit-user-select: none; border-radius: 8px; transition: transform .25s cubic-bezier(.34,1.56,.64,1); align-self: flex-start; }
+/* v0.24.173: Gemini の輪（文字・音声・出力の割合）。太さと伸び方は Groq の輪と同じ */
+.gem-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.gem-wrap .usage-legend { justify-content: center; }
+.gem-wrap .usage-cost { margin: 0; }
+.gem-ring { position: relative; width: 150px; }
+#usage-gemini-total.gem-ring { align-self: center; border-radius: 50%; }
+.gem-ring svg { width: 100%; height: auto; transform: rotate(-90deg); display: block; }
+.gem-ring .ring-track { fill: none; stroke: var(--bg-subtle); stroke-width: 8; }
+.gem-ring .gem-seg { fill: none; stroke-width: 8; stroke-linecap: round; transition: stroke-dasharray 1.1s cubic-bezier(.22, 1.2, .36, 1); }
+.gem-ring .gem-seg.seg-text { stroke: var(--heading); background: none; }
+.gem-ring .gem-seg.seg-audio { stroke: var(--accent); background: none; }
+.gem-ring .gem-seg.seg-output { stroke: var(--caution); background: none; }
+.gem-ring .ring-center { position: absolute; left: 0; right: 0; top: 0; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+.gem-ring .ring-left { font-size: 10px; color: var(--text-muted); margin-bottom: 2px; }
+.gem-ring .ring-center b { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.gem-ring .ring-center small { font-size: 10px; color: var(--text-muted); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .gem-ring .gem-seg { transition: none; } }
 #usage-gemini-total.pressing { transform: scale(0.97); }
 #usage-gemini-total:focus-visible { outline: 2px solid var(--heading); outline-offset: 3px; }
 .usage-chart { position: absolute; left: 10px; right: 10px; z-index: 5; padding: 12px 12px 10px;

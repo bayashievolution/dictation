@@ -73,6 +73,24 @@ const eq = (label, got, want) => {
   eq('Groq の返事の残りは出さない（v0.24.140・輪の数と並んで迷うため）', text.includes('Groq の返事では'), false);
   eq('一番下は「このアプリから送ったデータを集計しています。」（v0.24.139）', text.includes('このアプリから送ったデータを集計しています。'), true);
 
+  console.log('\n■ Gemini の輪（v0.24.173・見本 https://claude.ai/artifact/57HUcis9nbv7erQSf1xMr2 の A）');
+  await page.evaluate(() => {
+    const u = JSON.parse(localStorage.getItem('dictation:usage'));
+    const m = Object.keys(u.gemini).sort().pop();
+    u.gemini[m].byFeature['source-pdf'] = { calls: 1, tokens: 300 };
+    u.gemini[m].byFeature['source-read'] = { calls: 1, tokens: 200 };
+    localStorage.setItem('dictation:usage', JSON.stringify(u));
+    renderUsageCard();
+  });
+  await page.waitForTimeout(1400);
+  eq('真ん中に今月のトークン', await page.textContent('#usage-gemini-total .ring-center'), '今月1,020トークン');
+  eq('文字・音声・出力の 3 色が、割合の長さまで伸びる', await page.$$eval('#usage-gemini-total .gem-seg', ns => ns.map(n => [n.classList[1], Math.round(Number(n.getAttribute('stroke-dasharray').split(' ')[0]))])),
+    (() => { const C = 2 * Math.PI * 42; return [['seg-text', 520], ['seg-audio', 480], ['seg-output', 20]].map(([c, x]) => [c, Math.round(Math.max(0.01, C * x / 1020 - 3))]); })());
+  const feats = await page.$$eval('#usage-card .usage-feature', ns => ns.map(n => [n.querySelector('.usage-feature-name').textContent, n.querySelector('.usage-feature-n').textContent]));
+  eq('資料の 2 つは「資料の読み込み」の 1 行に（source-pdf と出さない）', feats.find(f => f[0] === '資料の読み込み'), ['資料の読み込み', '500']);
+  eq('棒の枠の長さがどの行もそろう', await page.$$eval('#usage-card .usage-feature .usage-bar', ns => new Set(ns.map(n => Math.round(n.getBoundingClientRect().width))).size), 1);
+  eq('名前は 1 行（折り返さない）', await page.$$eval('#usage-card .usage-feature-name', ns => ns.every(n => n.getBoundingClientRect().height < 26)), true);
+
   console.log('\n■ 押すと月別のグラフ（v0.24.114 で長押しから押すだけに）');
   await page.evaluate(() => {
     const u = JSON.parse(localStorage.getItem('dictation:usage'));
@@ -120,7 +138,7 @@ const eq = (label, got, want) => {
   await page.waitForTimeout(400);
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem('dictation:usage')));
   eq('Gemini の記録は消え、Groq の数は残る', [after.gemini, after.groq.daySec], [undefined, 15]);
-  eq('カードは 0 に', (await page.textContent('#usage-gemini-total')).startsWith('0'), true);
+  eq('カードは 0 に', await page.textContent('#usage-gemini-total .ring-center b'), '0');
 
   console.log('\n■ Groq のリセット（v0.24.112・Gemini とは別）');
   await page.evaluate(() => { const u = JSON.parse(localStorage.getItem('dictation:usage')); u.gemini = { '2026-01': { calls: 1, text: 5, audio: 0, output: 0, byFeature: {} } }; localStorage.setItem('dictation:usage', JSON.stringify(u)); renderUsageCard(); });

@@ -3983,3 +3983,8 @@ API コストをかけない方向で字幕体験を Gemini Audio に近づけ�
   - **比較ページから送った分を数えていなかった**ので数えるようにした（stt-compare.html に usage.js を読み込む）。同じキーなので Groq 側では同じ無料枠が減るのに、輪の残りが多く見えていた。
     429 の原因になりやすい（比較ページは実際の時間より速く送る）。Gemini の分も、比較ページから数えるようになる（gemini.js が usage.js があれば数える作り）
   - テスト: `tests/t-usage.js`・`tests/browser/t-usage-browser.js`・`tests/browser/t-stt-compare-browser.js`（v0.24.171 に当てると落ちる）
+- 2026-12-18 (v0.24.173): **Gemini の使用量も輪に・「source-pdf」を「資料の読み込み」に**（やっさん「せっかくならここも輪っかにしてデザインを合わせてほしい」「source-pdfっていう表現がよくわからない」→ 見本 https://claude.ai/artifact/57HUcis9nbv7erQSf1xMr2 で「Aでいこう」「下のバーは　バーの横の長さも２つそろってるときれい」）
+  - 横の帯を、文字・音声・出力の割合で 3 色に分けた輪にした（`geminiUsageRing`）。真ん中に今月のトークン。押すと月別のグラフ（id は前のまま `usage-gemini-total`）
+  - 資料の 2 つ（PDF を字にする `source-pdf`・語と要点を取り出す `source-read`）は名前を付け忘れていて、内部の名前が出ていた。どちらも「資料の読み込み」にして、カードでは 1 行にまとめる（保存のキーは変えない）
+  - 働きごとの棒は、名前（7.2em）と数（5.6em）の列の幅を決めて、どの行も棒の枠の長さがそろうようにした
+  - テスト: `tests/browser/t-usage-browser.js`（v0.24.172 に当てると落ちる）

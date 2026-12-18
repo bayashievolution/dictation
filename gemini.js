@@ -83,6 +83,9 @@ const GEMINI_USAGE_LABELS = {
   transcribe: '文字起こし', diarize: '話者判別', 'context-extract': '文脈', 'live-refine': 'ライブ整形',
   'live-heading': '見出し追加', 'live-summary': 'ライブ要約', 'whole-refine': '全体整形', summary: '要約', title: 'タイトル', chat: '質問',
   osd: '字幕', 'memo-refine': 'メモ整形', other: 'その他',
+  // v0.24.173: 資料（ソース）の 2 つは名前を付け忘れていて、使用量のカードに「source-pdf」と出ていた（やっさん「source-pdfっていう表現がよくわからない」）。
+  // PDF を字にするのも、語と要点を取り出すのも、利用者から見れば「資料の読み込み」なので同じ名前にし、カードでは 1 行にまとめる
+  'source-read': '資料の読み込み', 'source-pdf': '資料の読み込み',
 };
 /** 診断ログに出す1行。使っていなければ空 */
 function formatGeminiUsage(snap) {

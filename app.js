@@ -12132,6 +12132,36 @@ function tickUsageMinuteRing() {
 }
 setInterval(tickUsageMinuteRing, 1000);
 
+/**
+ * Gemini の今月のトークンの輪 (v0.24.173・やっさん「せっかくならここも輪っかにしてデザインを合わせてほしい」)
+ * 文字・音声・出力の割合で 3 色に分ける（色は前の帯と同じ）。12 時から時計回り。色のあいだに少しすき間。
+ * 真ん中を押すと、前の数字と同じく月別のグラフ（id は前のまま usage-gemini-total）
+ */
+function geminiUsageRing(mon) {
+  const C = 2 * Math.PI * 42;
+  const tot = mon.text + mon.audio + mon.output;
+  let off = 0, segs = '';
+  if (tot) {
+    const parts = [['text', 'seg-text'], ['audio', 'seg-audio'], ['output', 'seg-output']].filter(([k]) => mon[k] > 0);
+    const gap = parts.length > 1 ? 3 : 0;
+    for (const [k, cls] of parts) {
+      const len = Math.max(0.01, C * mon[k] / tot - gap);
+      segs += `<circle class="gem-seg ${cls}" cx="50" cy="50" r="42" stroke-dasharray="0 ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" data-len="${len.toFixed(2)}"/>`;
+      off += C * mon[k] / tot;
+    }
+  }
+  return `<div class="gem-ring" id="usage-gemini-total" tabindex="0" role="button" aria-label="Gemini の月別のトークン（押すとグラフ）">`
+    + `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring-track" cx="50" cy="50" r="42"/>${segs}</svg>`
+    + `<div class="ring-center"><span class="ring-left">今月</span><b>${fmtNum(tot)}</b><small>トークン</small></div></div>`;
+}
+function animateGeminiUsageRing(root) {
+  const C = (2 * Math.PI * 42).toFixed(2);
+  const segs = root.querySelectorAll('.gem-seg');
+  const set = () => segs.forEach((s) => s.setAttribute('stroke-dasharray', `${s.dataset.len} ${C}`));
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) { set(); return; }
+  requestAnimationFrame(() => requestAnimationFrame(set));
+}
+
 function fmtRingSec(sec) {
   sec = Math.max(0, Math.round(sec));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
@@ -12146,13 +12176,19 @@ function renderUsageCard() {
   const mk = usageMonthKey(now);
   const mon = (u.gemini || {})[mk] || { calls: 0, text: 0, audio: 0, output: 0, byFeature: {} };
   const total = mon.text + mon.audio + mon.output;
-  const pct = (x) => (total ? (x / total * 100).toFixed(1) : 0);
   const labels = typeof GEMINI_USAGE_LABELS === 'object' ? GEMINI_USAGE_LABELS : {};
-  const feats = Object.entries(mon.byFeature || {}).sort((a, b) => b[1].tokens - a[1].tokens).slice(0, 6);
+  // v0.24.173: 同じ名前の働き（資料の読み込みの 2 つ）は 1 行にまとめる
+  const byName = {};
+  for (const [k, f] of Object.entries(mon.byFeature || {})) {
+    const name = labels[k] || k;
+    byName[name] = byName[name] || { tokens: 0 };
+    byName[name].tokens += f.tokens || 0;
+  }
+  const feats = Object.entries(byName).sort((a, b) => b[1].tokens - a[1].tokens).slice(0, 6);
   const maxF = feats.length ? feats[0][1].tokens || 1 : 1;
   const prev = Object.keys(u.gemini || {}).filter((k) => k < mk).sort().reverse().slice(0, 3);
   const g = usageGroqNow(u, now);
-  const featRows = feats.map(([k, f]) => `<div class="usage-feature"><span class="usage-feature-name">${escapeHtmlSimple(labels[k] || k)}</span>`
+  const featRows = feats.map(([k, f]) => `<div class="usage-feature"><span class="usage-feature-name">${escapeHtmlSimple(k)}</span>`
     + `<span class="usage-bar thin"><span style="width:${(f.tokens / maxF * 100).toFixed(1)}%"></span></span>`
     + `<span class="usage-feature-n">${fmtNum(f.tokens)}</span></div>`).join('');
   const monthRows = prev.map((k) => {
@@ -12162,11 +12198,12 @@ function renderUsageCard() {
   box.innerHTML = `
     <div class="usage-block">
       <div class="usage-head"><strong>Gemini</strong><span class="usage-sub">${now.getMonth() + 1}月</span></div>
-      <div class="usage-big" id="usage-gemini-total" tabindex="0" role="button" aria-label="Gemini の月別のトークン（押すとグラフ）">${fmtNum(total)}<small>トークン</small><span class="usage-cost">料金の目安 ${fmtUsd(usageGeminiCost(mon))}</span></div>
-      <div class="usage-stack" aria-label="入力（文字）・入力（音声）・出力の割合">
-        <span class="seg-text" style="width:${pct(mon.text)}%"></span><span class="seg-audio" style="width:${pct(mon.audio)}%"></span><span class="seg-output" style="width:${pct(mon.output)}%"></span>
+      <!-- v0.24.173: 横の帯を、文字・音声・出力の割合の輪に（Groq の輪とそろえる。見本 https://claude.ai/artifact/57HUcis9nbv7erQSf1xMr2 の A） -->
+      <div class="gem-wrap">
+        ${geminiUsageRing(mon)}
+        <div class="usage-cost">料金の目安 ${fmtUsd(usageGeminiCost(mon))}</div>
+        <div class="usage-legend"><span><i class="seg-text"></i>文字 ${fmtNum(mon.text)}</span><span><i class="seg-audio"></i>音声 ${fmtNum(mon.audio)}</span><span><i class="seg-output"></i>出力 ${fmtNum(mon.output)}</span></div>
       </div>
-      <div class="usage-legend"><span><i class="seg-text"></i>文字 ${fmtNum(mon.text)}</span><span><i class="seg-audio"></i>音声 ${fmtNum(mon.audio)}</span><span><i class="seg-output"></i>出力 ${fmtNum(mon.output)}</span></div>
       ${featRows ? `<div class="usage-features">${featRows}</div>` : ''}
       ${monthRows ? `<div class="usage-months">${monthRows}</div>` : ''}
       <div class="usage-actions"><button type="button" class="usage-reset" id="btn-usage-reset">リセット</button></div>
@@ -12188,6 +12225,7 @@ function renderUsageCard() {
     <div id="usage-chart" class="usage-chart" role="dialog" aria-label="Gemini の月別のトークン" hidden></div>`;
   installUsageLongPress();   // v0.24.110: 描き直すたびに数字が新しくなるので、そのつど付け直す
   animateUsageRings(box);   // v0.24.111
+  animateGeminiUsageRing(box);   // v0.24.173
   const reset = document.getElementById('btn-usage-reset');
   if (reset) reset.addEventListener('click', resetGeminiUsage);
   const resetGroq = document.getElementById('btn-usage-reset-groq');   // v0.24.112
