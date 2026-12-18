@@ -255,6 +255,15 @@
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+  /** WAV の長さ（秒）。頭の 44 バイトの決まった場所から読む（Groq の返事に duration が無いとき） */
+  async function wavSeconds(blob) {
+    try {
+      const v = new DataView(await blob.slice(0, 44).arrayBuffer());
+      const byteRate = v.getUint32(28, true);
+      return byteRate ? Math.max(0, blob.size - 44) / byteRate : 0;
+    } catch (_) { return 0; }
+  }
+
   async function callGroq(wavBlob, prevText) {
     const wait = state.lastGroqAt + GROQ_GAP_MS - Date.now();
     if (wait > 0) await sleep(wait);
@@ -269,6 +278,9 @@
       fd.append('response_format', 'verbose_json');
       if (prompt) fd.append('prompt', prompt);
       state.lastGroqAt = Date.now();
+      // v0.24.172: 比較ページから送った分も、本体の使用量の輪に数える（同じキーなので、Groq 側では同じ無料枠が減る）。
+      // 前は数えていなかったので、比較ページを使うと輪の残りが Groq の数より多く見えていた
+      if (typeof usageRecordGroqSend === 'function') usageRecordGroqSend();
       t0 = performance.now();
       let res;
       try {
@@ -292,6 +304,11 @@
       }
       const ms = performance.now() - t0;
       const data = await res.json();
+      if (typeof usageRecordGroq === 'function') {
+        const headers = {};
+        res.headers.forEach((v, k) => { if (/^x-ratelimit-/i.test(k)) headers[k.toLowerCase()] = v; });
+        usageRecordGroq(Number(data.duration) || await wavSeconds(wavBlob), headers);
+      }
       return { text: String(data.text || '').trim(), ms, suspicious: sttSuspiciousSegments(data.segments) };
     }
     return { text: '', ms: 0, error: 'Groq の回数の上限に当たり続けました' };

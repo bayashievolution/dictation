@@ -76,6 +76,19 @@ function usageAddGroqTo(u, durSec, headers, now) {
   return u;
 }
 
+/**
+ * Groq に 1 回送ったことを、1 分の回数のために覚える（純関数・v0.24.172）
+ * やっさん「1分の回数も輪で見られるようにして」。Groq の無料枠は 1 分に 20 回まで（GROQ_FREE.minReq）。
+ * 上限で断られた返事も数える（送った回数なので。成功だけを数える usageAddGroqTo とは別）。直近 60 秒ぶんだけ残す
+ */
+function usageAddGroqSendTo(u, now) {
+  const t = (now || new Date()).getTime();
+  u.groq = u.groq || {};
+  u.groq.sends = (u.groq.sends || []).filter(x => t - x < 60000);
+  u.groq.sends.push(t);
+  return u;
+}
+
 /** いまの時刻で見た Groq の使用量（日・時が変わっていたら 0 から） */
 function usageGroqNow(u, now) {
   const g = (u && u.groq) || {};
@@ -84,6 +97,7 @@ function usageGroqNow(u, now) {
     daySec: g.day === day ? g.daySec || 0 : 0,
     dayReq: g.day === day ? g.dayReq || 0 : 0,
     hourSec: g.hour === hour ? g.hourSec || 0 : 0,
+    minReq: (g.sends || []).filter(x => (now || new Date()).getTime() - x < 60000).length,   // v0.24.172: 直近 60 秒に送った回数
     headers: g.headers && g.headers.at && (now || new Date()).getTime() - g.headers.at < 60 * 60 * 1000 ? g.headers : null,
   };
 }
@@ -97,6 +111,7 @@ function usageGeminiCost(mon) {
 // 本体から呼ぶ口（localStorage に読み書きする）
 function usageRecordGemini(feature, meta) { usageSave(usageAddGeminiTo(usageLoad(), feature, meta)); }
 function usageRecordGroq(durSec, headers) { usageSave(usageAddGroqTo(usageLoad(), durSec, headers)); }
+function usageRecordGroqSend() { usageSave(usageAddGroqSendTo(usageLoad())); }
 
 if (typeof window !== 'undefined') {
   window.usageRecordGemini = usageRecordGemini;

@@ -46,5 +46,18 @@ console.log('\n■ Groq');
   eq('古い返事は出さない', ctx.usageGroqNow(u, t('2026-11-10T17:00:00')).headers, null);
 }
 
+console.log('\n■ Groq の 1 分の回数（v0.24.172）');
+if (typeof ctx.usageAddGroqSendTo !== 'function') { console.log('✕ usageAddGroqSendTo が無い'); fail++; } else {
+  const u = {};
+  for (const sec of ['00', '10', '20', '45']) ctx.usageAddGroqSendTo(u, t(`2026-11-10T14:05:${sec}`));
+  eq('直近 60 秒に送った回数', ctx.usageGroqNow(u, t('2026-11-10T14:05:50')).minReq, 4);
+  eq('1 分たったものは数えない（戻っていく）', ctx.usageGroqNow(u, t('2026-11-10T14:06:15')).minReq, 2);
+  eq('全部 1 分より前なら 0', ctx.usageGroqNow(u, t('2026-11-10T14:08:00')).minReq, 0);
+  ctx.usageAddGroqSendTo(u, t('2026-11-10T14:09:00'));
+  eq('古いものは覚えておかない（localStorage がふくらまない）', u.groq.sends.length, 1);
+  eq('送っただけでは日の回数・音声は増えない（それは返事が来てから）', [u.groq.dayReq || 0, u.groq.daySec || 0], [0, 0]);
+  eq('無料枠は 1 分に 20 回', require('vm').runInContext('GROQ_FREE.minReq', ctx), 20);
+}
+
 console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
 process.exit(fail ? 1 : 0);

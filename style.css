@@ -3803,6 +3803,9 @@ p.settings-lead { margin: -2px 0 8px; }
  * 上に大きな輪（今日の音声）、下に小さな輪を 2 つ。輪は残りで、使うほど減る */
 .usage-rings { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 0 2px; }
 .usage-rings-row { display: flex; justify-content: center; gap: 28px; width: 100%; }
+/* v0.24.172: 1 分の回数を足して 2 つずつ 2 段（見本の B） */
+.usage-rings.usage-rings-grid { display: grid; grid-template-columns: repeat(2, 104px); justify-content: center; column-gap: 32px; row-gap: 6px; }
+#usage-ring-min { display: contents; }
 .usage-ring { position: relative; width: 104px; display: flex; flex-direction: column; align-items: center; }
 .usage-ring.big { width: 132px; }
 .usage-ring svg { width: 100%; height: auto; transform: rotate(-90deg); display: block; }

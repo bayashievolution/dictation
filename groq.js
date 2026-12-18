@@ -199,6 +199,7 @@ async function transcribeAudioWithGroq({ apiKey, audioBlob, sessionContext, cont
     fd.append('temperature', '0');
     fd.append('response_format', 'verbose_json');
     if (prompt) fd.append('prompt', prompt);
+    if (typeof usageRecordGroqSend === 'function') usageRecordGroqSend();   // v0.24.172: 1 分の回数（断られた返事も数える）
     const res = await fetch(GROQ_TRANSCRIBE_URL, {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + apiKey },

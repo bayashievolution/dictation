@@ -100,6 +100,10 @@ async function runOnce(browser, { preprocess }) {
     [/whisper-large-v3/.test(b), /name="language"\r\n\r\nja/.test(b), /verbose_json/.test(b)], [true, true, true]);
   eq(`[${preprocess}] 2 個目の prompt に直前の文`, groq[1].body.includes(Buffer.from('ウィスパー1').toString('latin1')), true);
   eq(`[${preprocess}] 3 回とも届いた（429 のあと試し直した）`, groq.length, 3);
+  // v0.24.172: 比較ページから送った分も、本体の使用量の輪に数える（同じキーで同じ無料枠が減るので）
+  const usage = await page.evaluate(() => JSON.parse(localStorage.getItem('dictation:usage') || '{}').groq || {});
+  eq(`[${preprocess}] 本体の使用量に数える（送った回数は断られた分も・日の回数は届いた分・音声は約 45 秒）`,
+    [(usage.sends || []).length, usage.dayReq, Math.round(usage.daySec)], [preprocess === 'none' ? 4 : 3, 3, 45]);
 
   const sum = await page.textContent('#summary');
   eq(`[${preprocess}] Gemini のトークンを数える`, sum.includes('入力 3000 トークン（うち音声 1440）'), true);
