@@ -81,7 +81,7 @@ const notice = (page) => page.evaluate(() => {
     const n = await notice(page);
     eq('知らせが出る', [n.shown, n.chunks, n.override], [true, true, false]);
     eq('何か所か', n.title, '文字起こしに失敗したところが 1 か所');
-    eq('どちらが何で失敗したか', n.why, 'Groq は1時間の音声の上限・Gemini は残高切れ');
+    eq('どちらが何で失敗したか', n.why, 'Groq は1時間の音声の上限（上限 2時間・使用 2時間）・Gemini は残高切れ'  /* v0.24.175: Groq の数字を添える */);
     eq('Groq は上限の返事のあと 1 回だけ試し直した・Gemini に回った', [calls.groq, calls.gemini], [2, 1]);
 
     // もう 1 か所失敗させて、まず「もう一度」で 1 か所だけ
