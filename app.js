@@ -5315,12 +5315,12 @@ async function transcribeChunkWithGroq(blob, targetEl, edges, provisionalText = 
     const groqFail = typeof describeAiFailure === 'function' ? describeAiFailure(e, 'Groq') : null;
     if (!groqMayFallBackToGemini()) {
       // v0.24.152: Gemini に回さない設定。Web Speech の字は呼び出し元で残る。録音中に一度だけ、切り替えるか聞く（groqFailurePrompt）
-      diagLog.info(`Groq で文字にできませんでした（Gemini に回さない設定）: ${why}`);
+      diagLog.info(`Groq で文字にできませんでした（Gemini に回さない設定）: ${groqFail ? groqFail.text + ' / ' : ''}${why}`);
       groqFailurePrompt();
       if (groqFail) e.failures = [groqFail];
       throw e;
     }
-    diagLog.info(`Groq で文字にできなかったので Gemini で文字にします: ${why}`);
+    diagLog.info(`Groq で文字にできなかったので Gemini で文字にします: ${groqFail ? groqFail.text + ' / ' : ''}${why}`);
     try {
       return { text: await viaGemini(), engine: 'Gemini' };
     } catch (e2) {

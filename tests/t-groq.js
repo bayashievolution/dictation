@@ -111,6 +111,10 @@ if (typeof ctx.describeAiFailure !== 'function') { console.log('✕ describeAiFa
   eq('Groq の 1時間の音声', d('Groq エラー (429): {"error":{"message":"Rate limit reached for model `whisper-large-v3` ... on seconds of audio per hour (ASPH): Limit 7200"}}', 429), { engine: 'Groq', kind: 'limit', text: 'Groq は1時間の音声の上限' });
   eq('Groq の 1分の回数', d('Groq エラー (429): {"error":{"message":"Rate limit reached ... on requests per minute (RPM): Limit 20"}}', 429).text, 'Groq は1分の回数の上限');
   eq('Groq の 1日の音声', d('Groq エラー (429): ... on seconds of audio per day (ASD): Limit 28800', 429).text, 'Groq は1日の音声の上限');
+  /* v0.24.175: Groq が返した上限と使った量を添える */
+  eq('1日の音声・上限と使用', d('Groq エラー (429): Rate limit reached for model `whisper-large-v3` on seconds of audio per day (ASD): Limit 7200, Used 7195, Requested 15. Please try again', 429).text, 'Groq は1日の音声の上限（上限 2時間・使用 2時間）');
+  eq('1時間の音声・分まで', d('Groq エラー (429): on seconds of audio per hour (ASPH): Limit 7200, Used 5430, Requested 15', 429).text, 'Groq は1時間の音声の上限（上限 2時間・使用 1時間31分）');
+  eq('1日の回数', d('Groq エラー (429): on requests per day (RPD): Limit 100, Used 100, Requested 1', 429).text, 'Groq は1日の回数の上限（上限 100回・使用 100回）');
   eq('どの上限か分からなければ言い切らない', d('Groq エラー (429): {"error":{"message":"Rat', 429).text, 'Groq は無料枠の上限');
   eq('Gemini の 402 は残高切れ', d('Gemini API エラー (402): { "error": { "code": 402, "message": "Your prepayment credits are depleted." } }', 402), { engine: 'Gemini', kind: 'credit', text: 'Gemini は残高切れ' });
   eq('status が無くても字から読む', d('Gemini API エラー (402): {').kind, 'credit');

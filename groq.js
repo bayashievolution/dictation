@@ -213,7 +213,8 @@ async function transcribeAudioWithGroq({ apiKey, audioBlob, sessionContext, cont
     }
     if (!res.ok) {
       const body = await res.text().catch(() => '');
-      const err = new Error(`Groq エラー (${res.status}): ${body.slice(0, 200)}`);
+      // v0.24.175: 429 の本文の「Limit 7200, Used 7195」は 200 字より後ろにあることがあるので、長めに残す（describeAiFailure が上限と使った量を出す）
+      const err = new Error(`Groq エラー (${res.status}): ${body.slice(0, res.status === 429 ? 500 : 200)}`);
       err.status = res.status;
       throw err;
     }
@@ -285,6 +286,18 @@ function describeAiFailure(e, engineHint = '') {
         : /requests per minute|\(RPM\)/i.test(msg) ? '1分の回数の上限'
         : /requests per day|\(RPD\)/i.test(msg) ? '1日の回数の上限'
         : '無料枠の上限';
+      // v0.24.175: Groq が返した上限と使った量を添える（やっさん「これまで問題なくできてたのに、数日前からだよ？」）。
+      // 上限の数字は Groq の返事そのもの。こちらで決めた 8 時間（GROQ_FREE）と食い違えば、Groq が無料枠を変えたと分かる
+      const m = msg.match(/Limit\s+(\d+),\s*Used\s+(\d+)/i);
+      if (m) {
+        const audio = /audio per (hour|day)|\((ASPH|ASD)\)/i.test(msg);
+        const fmt = (n) => {
+          if (!audio) return `${n}回`;
+          const min = Math.round(n / 60), h = Math.floor(min / 60), mm = min % 60;
+          return h ? (mm ? `${h}時間${mm}分` : `${h}時間`) : `${mm}分`;
+        };
+        why += `（上限 ${fmt(+m[1])}・使用 ${fmt(+m[2])}）`;
+      }
     } else {
       why = '回数の上限';
     }
