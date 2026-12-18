@@ -5133,6 +5133,27 @@ function groqFailurePrompt() {
 const failedChunks = new Map();   // failId → { blob, provisionalText, edges, failures, sid }
 let failedChunkSeq = 0;
 let failResending = false;
+let failWaitingMinute = false;
+/** 送り直しで、録音中のかたまりのために 1 分の回数を残しておく数 (v0.24.174) */
+const RESEND_MINUTE_SPARE = 5;
+/**
+ * Groq の 1 分の回数があくまで待つ (v0.24.174)
+ * やっさん「Groqは　もう一度　を押すと文字起こしされるけど　元の設定に戻すとまた失敗してます」。
+ * 送り直しを続けて投げると、録音中のかたまりと合わせて 1 分に 20 回を超え、そのあとのかたまりが断られていた見込み。
+ * 直近 60 秒に送った回数が（20 − 残しておく数）に届いていたら、減るまで待つ（usage.js の 1 分の回数）
+ */
+async function waitGroqMinuteRoom() {
+  if (!usesGroqTranscribe() || typeof usageGroqNow !== 'function') return;
+  const full = () => usageGroqNow(usageLoad(), new Date()).minReq >= GROQ_FREE.minReq - RESEND_MINUTE_SPARE;
+  if (!full()) return;
+  failWaitingMinute = true;
+  updateFailNotice();
+  diagLog.info('Groq の1分の回数が多いので、あくのを待ってから送り直します');
+  const until = Date.now() + 70 * 1000;   // 1 分たてば必ず減る。数がずれていても止まり続けない
+  while (full() && Date.now() < until) await new Promise(r => setTimeout(r, 1000));
+  failWaitingMinute = false;
+  updateFailNotice();
+}
 const FAILED_CHUNK_MAX = 120;   // 20 秒のかたまりで 40 分ぶん（64kbps で 20MB 弱）。超えたら古いものから忘れる
 
 function rememberFailedChunk(entry) {
@@ -5189,7 +5210,8 @@ function updateFailNotice(animated = true) {
   if (n) {
     if (failResending) {
       title.textContent = `送り直しています（${n} か所）`;
-      why.textContent = `${usesGroqTranscribe() ? 'Groq' : 'Gemini'} に送っています`;
+      why.textContent = failWaitingMinute ? 'Groq の1分の回数があくのを待っています'
+        : `${usesGroqTranscribe() ? 'Groq' : 'Gemini'} に送っています`;
     } else {
       title.textContent = `文字起こしに失敗したところが ${n} か所`;
       // 新しいものの理由から、重ならないように 2 つまで（「Groq は無料枠の上限・Gemini は残高切れ」）
@@ -5228,6 +5250,8 @@ async function resendFailedChunks(ids = null) {
       const e = failedChunks.get(id);
       const p = e && Array.from(els.confirmed.querySelectorAll('.paragraph.audio-failed')).find(x => x.dataset.failId === id);
       if (!p) continue;   // そのあいだにタブを替えた・消した
+      await waitGroqMinuteRoom();   // v0.24.174: 1 分の回数を使い切らないように
+      if (!p.isConnected || !failedChunks.has(id)) continue;   // 待っているあいだにタブを替えた・消した
       failedChunks.delete(id);
       await sendAudioChunkToGemini(e.blob, e.provisionalText, e.edges, p);
       updateFailNotice();
@@ -5241,7 +5265,9 @@ async function resendFailedChunks(ids = null) {
 function restoreGroqOverride() {
   const wsBefore = liveDisplayWanted();
   state.groqOverride = null;
-  state.groqFailAsked = false;   // また失敗したら、もう一度聞く
+  // v0.24.174: 戻したあとにまた失敗しても、この録音のあいだは小窓で聞き直さない（やっさん「元の設定に戻すとまた失敗してます　のメッセージが出る」）。
+  // 失敗したところの数と［もう一度送る］は画面の下の知らせで見られるので、聞き直しはじゃまになるだけ
+  state.groqFailAsked = true;
   diagLog.info('この録音のあいだの切り替えを元に戻しました（設定どおり）');
   const wsNow = liveDisplayWanted();
   if (state.isRecording && state.settings.inputMode === 'gemini-audio' && wsNow !== wsBefore) {

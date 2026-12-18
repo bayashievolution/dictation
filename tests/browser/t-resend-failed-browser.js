@@ -141,6 +141,26 @@ const notice = (page) => page.evaluate(() => {
     await ctx.close();
   }
 
+  console.log('\n■ 送り直しは、Groq の1分の回数があくのを待つ（v0.24.174）');
+  {
+    const { ctx, page, mode, calls } = await open(browser, { ...base, groqFallbackGemini: false });
+    mode.groq = 'net';
+    await page.evaluate(() => { state.groqFailAsked = true; });
+    await send(page, 'まってからおくる');
+    await page.waitForTimeout(500);
+    mode.groq = 'ok';
+    await page.evaluate(() => { for (let i = 0; i < 15; i++) usageRecordGroqSend(); });   // 直近 1 分に 16 回（20 − 5 に届いている）
+    const before = calls.groq;
+    await page.click('#btn-fail-resend');
+    await page.waitForTimeout(1500);
+    eq('1分の回数が多いあいだは送らない', [calls.groq - before, (await paras(page)).map(p => p.cls)], [0, ['paragraph audio-failed']]);
+    eq('待っていることを出す', (await notice(page)).why, 'Groq の1分の回数があくのを待っています');
+    await page.evaluate(() => { const u = JSON.parse(localStorage.getItem('dictation:usage')); u.groq.sends = u.groq.sends.map(x => x - 61000); localStorage.setItem('dictation:usage', JSON.stringify(u)); });
+    await page.waitForTimeout(1800);
+    eq('あいたら送って文字になる', [calls.groq - before, (await paras(page)).map(p => p.cls)], [1, ['paragraph short-refined']]);
+    await ctx.close();
+  }
+
   console.log('\n■ 「元に戻す」（失敗の小窓で選んだ、この録音のあいだの切り替え）');
   {
     const { ctx, page } = await open(browser, { ...base, groqFallbackGemini: false });
@@ -150,7 +170,8 @@ const notice = (page) => page.evaluate(() => {
     eq('切り替えていることを出す（設定と違うものだけ）', [n.shown, n.chunks, n.override, n.what], [true, false, true, '失敗したら Gemini']);
     await page.click('#btn-fail-restore');
     await page.waitForTimeout(700);
-    eq('元に戻す: 設定どおり・また失敗したら聞く', await page.evaluate(() => [state.groqOverride, state.groqFailAsked, groqMayFallBackToGemini()]), [null, false, false]);
+    // v0.24.174: 戻したあとにまた失敗しても、この録音のあいだは小窓で聞き直さない（知らせで見られるので）
+    eq('元に戻す: 設定どおり・小窓では聞き直さない', await page.evaluate(() => [state.groqOverride, state.groqFailAsked, groqMayFallBackToGemini()]), [null, true, false]);
     eq('知らせはしまう', (await notice(page)).shown, false);
     await ctx.close();
   }
