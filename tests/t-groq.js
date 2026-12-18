@@ -105,5 +105,20 @@ if (typeof ctx.isRepeatLoopChunk !== 'function') { console.log('✕ isRepeatLoop
   eq('短い相づちは見ない', ctx.isRepeatLoopChunk('はい。', 'はい。\nはい。'), false);
 }
 
+console.log('\n■ 失敗を短い言葉にする（v0.24.170・実機 2026-12-18「Geminiも失敗してる？」）');
+if (typeof ctx.describeAiFailure !== 'function') { console.log('✕ describeAiFailure が無い'); fail++; } else {
+  const d = (msg, status) => { const e = new Error(msg); if (status) e.status = status; return ctx.describeAiFailure(e); };
+  eq('Groq の 1時間の音声', d('Groq エラー (429): {"error":{"message":"Rate limit reached for model `whisper-large-v3` ... on seconds of audio per hour (ASPH): Limit 7200"}}', 429), { engine: 'Groq', kind: 'limit', text: 'Groq は1時間の音声の上限' });
+  eq('Groq の 1分の回数', d('Groq エラー (429): {"error":{"message":"Rate limit reached ... on requests per minute (RPM): Limit 20"}}', 429).text, 'Groq は1分の回数の上限');
+  eq('Groq の 1日の音声', d('Groq エラー (429): ... on seconds of audio per day (ASD): Limit 28800', 429).text, 'Groq は1日の音声の上限');
+  eq('どの上限か分からなければ言い切らない', d('Groq エラー (429): {"error":{"message":"Rat', 429).text, 'Groq は無料枠の上限');
+  eq('Gemini の 402 は残高切れ', d('Gemini API エラー (402): { "error": { "code": 402, "message": "Your prepayment credits are depleted." } }', 402), { engine: 'Gemini', kind: 'credit', text: 'Gemini は残高切れ' });
+  eq('status が無くても字から読む', d('Gemini API エラー (402): {').kind, 'credit');
+  eq('ネット（fetch が届かない）', d('Failed to fetch'), { engine: 'AI', kind: 'net', text: 'AI はネットにつながりませんでした' });
+  eq('ネット（呼ぶ側が名前を渡す）', ctx.describeAiFailure(new TypeError('Failed to fetch'), 'Groq').text, 'Groq はネットにつながりませんでした');
+  eq('キー', d('Groq エラー (401): bad key', 401).kind, 'key');
+  eq('向こうの不具合', d('Gemini API エラー (503): unavailable', 503).text, 'Gemini は向こうの不具合');
+}
+
 console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
 process.exit(fail ? 1 : 0);

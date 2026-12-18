@@ -32,8 +32,11 @@ async function open(browser, settings) {
   const page = await ctx.newPage();
   page.on('pageerror', e => { console.log('✕ ページで例外: ' + e.message); fail++; });
   const seen = { prompts: [] };
+  // v0.24.169 から、同じ形の文が 3 回目になったかたまりは出さない（isRepeatLoopChunk）。かたまりごとに違う文を返す
+  let n = 0;
+  const SAYS = ['今日は評価論の話をします。', '観点は三つあります。', 'まず一つ目は妥当性です。', '次に信頼性の話です。', '最後にまとめます。'];
   await page.route('**/generativelanguage.googleapis.com/**', r => r.fulfill({ contentType: 'application/json',
-    body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '今日は評価論の話をします。' }] }, finishReason: 'STOP' }] }) }));
+    body: JSON.stringify({ candidates: [{ content: { parts: [{ text: SAYS[n++ % SAYS.length] }] }, finishReason: 'STOP' }] }) }));
   await page.route('**/api/claude/health', r => r.fulfill({ contentType: 'application/json',
     body: JSON.stringify({ ok: true, invocation: 'claude', features: ['effort', 'timeout', 'session'], auth: { ok: true, loggedIn: true } }) }));
   await page.route('**/api/claude', r => {

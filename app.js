@@ -467,6 +467,8 @@ function savableHtml(html) {
   if (window.ConfirmFx) html = ConfirmFx.stripFxSpans(html);
   // v0.24.133: 過程の印（下書き・処理）も外す。演出の途中で保存されると、開き直したときに下書き・処理の見た目のまま残る
   if (html && html.indexOf(' ph-') >= 0) html = html.replace(/ ph-(?:draft|proc)(?=[\s"])/g, '');
+  // v0.24.170: 失敗したところの札（「もう一度」）は画面だけのもの。音声はメモリにしか無いので、開き直したら押せない
+  if (html && html.indexOf('fail-tag') >= 0) html = html.replace(/<div class="fail-tag"[^>]*>[\s\S]*?<\/div>/g, '');
   return window.Motion && Motion.stripMotionStyles ? Motion.stripMotionStyles(html) : html;
 }
 
@@ -2657,6 +2659,7 @@ async function startRecording() {
   // 止めたときではなく始めたときに戻すのは、止めたあとに送る最後のかたまりにも、選んだ切り替えを効かせるため
   state.groqOverride = null;
   state.groqFailAsked = false;
+  updateFailNotice();   // v0.24.170
   if (state.settings.inputMode === 'gemini-audio') {
     return startGeminiAudioRecording();
   }
@@ -4741,19 +4744,29 @@ function takeLiveFinals() {
   return t;
 }
 
-async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null) {
+async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null, retryEl = null) {
   state.audioInFlightCount++;
-  const container = getWriteContainer();
+  // v0.24.170: 送り直し（retryEl）は、失敗した段落をその場で「処理中」に戻して、そこへ書く。
+  // 送り直せるのは、いま見ているタブの段落だけ（resendFailedChunks）なので、書く先は els.confirmed
+  const container = retryEl ? els.confirmed : getWriteContainer();
   const inBg = container !== els.confirmed;
   if (!inBg) hideEmptyHint();
   // v0.17.0: Web Speech が聞き取った分があれば、それを未確定として置いておく。
   // 無ければ従来どおり「（文字起こし中…）」
-  const targetEl = provisionalText
-    ? createParagraphEl(provisionalText, 'paragraph refining provisional')
-    : createParagraphEl('（文字起こし中…）', 'paragraph refining');
-  container.appendChild(targetEl);
+  let targetEl;
+  if (retryEl) {
+    targetEl = retryEl;
+    delete targetEl.dataset.failId;
+    targetEl.className = provisionalText ? 'paragraph refining provisional' : 'paragraph refining';
+    setParagraphContent(targetEl, provisionalText || '（文字起こし中…）');
+  } else {
+    targetEl = provisionalText
+      ? createParagraphEl(provisionalText, 'paragraph refining provisional')
+      : createParagraphEl('（文字起こし中…）', 'paragraph refining');
+    container.appendChild(targetEl);
+  }
   if (inBg) syncBgToSession();
-  else autoScroll();
+  else if (!retryEl) autoScroll();
   // v0.24.128: WebSpeech確定の段階のエフェクト（下書きの字が段落になる）
   // v0.24.133: Web Speech の字の段落は、AI の字に入れ替わるまで処理。
   // Web Speech を並走させないときの「（文字起こし中…）」は字ではないので、処理の見た目は付けない（やっさん「WebSpeech を並走させないとき」）
@@ -4870,11 +4883,23 @@ async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null) 
     console.warn('[audio transcribe] skipped (marked for retry):', e.message || e);
     // v0.17.0: 失敗しても Web Speech の結果は残す。ここで捨てると、
     // 聞き取れていたのに何も残らないという最悪の結果になる
-    targetEl.className = 'paragraph needs-retry';
-    transcriptMorph(() => setParagraphContent(targetEl, provisionalText
-      ? provisionalText + `　[${engine} 失敗・Web Speech の結果です: ` + (e.message || '').slice(0, 40) + ']'
-      : '[文字起こし失敗: ' + (e.message || '').slice(0, 60) + ']'));
+    // v0.24.170: 生のエラーを本文に書くのをやめた（本文はコピー・要約・Notion に渡る字）。
+    // 音声をメモリに覚えておき、段落に「もう一度」、画面の下に知らせを出す（見本 https://claude.ai/artifact/1G1DugE2Hek7vkuNR2sVDy ）
+    const failures = (e && e.failures) || [typeof describeAiFailure === 'function' ? describeAiFailure(e, engine) : { engine, kind: 'other', text: `${engine} はうまくいきませんでした` }];
+    const sec = ((edges && edges.durationMs) || 0) / 1000;
+    const fid = rememberFailedChunk({
+      blob, provisionalText, edges, failures,
+      sid: inBg ? state.recordingSessionId : state.activeId,
+    });
+    diagLog.info(`文字起こしに失敗したかたまりを、送り直せるように覚えておきます（${failures.map(f => f.text).join('・')}）`);
+    targetEl.className = 'paragraph audio-failed';
+    targetEl.dataset.failId = fid;
+    transcriptMorph(() => {
+      setParagraphContent(targetEl, provisionalText || `（この${sec ? sec.toFixed(1) + '秒' : '区間'}は文字にできませんでした）`);
+      attachFailTag(targetEl);
+    });
     persist();
+    if (!inBg) updateFailNotice();
   } finally {
     state.audioInFlightCount--;
     updateActionButtons();
@@ -5043,6 +5068,7 @@ function groqFailurePrompt() {
     if (state.isRecording && state.settings.inputMode === 'gemini-audio' && ws.checked !== wsBefore) {
       if (ws.checked) startLiveDisplay(); else stopLiveDisplay();
     }
+    updateFailNotice();   // v0.24.170: 「元に戻す」を出す
   };
   const onClick = (e) => {
     const a = e.target.closest('[data-groq-fail]');
@@ -5054,6 +5080,138 @@ function groqFailurePrompt() {
   box.addEventListener('click', onClick);
   document.addEventListener('keydown', onKey, true);
   box.classList.remove('hidden');
+}
+
+/* ───────── 文字起こしに失敗したところの送り直し (v0.24.170) ─────────
+ *
+ * やっさん（2026-12-18）:「Groq失敗ときの処理中、例えばGeminiの入金をしたりネットが復旧して処理をもとに戻したいときがあるので
+ * 操作できるようにしてほしい」。見本 https://claude.ai/artifact/1G1DugE2Hek7vkuNR2sVDy （OK をもらった形）。
+ *
+ * - 失敗したかたまりの音声は、送り直せるように**メモリにだけ**置く（PC には保存しない。録音の保持の設定とは別に、
+ *   「残さない」を選んだ人の音声を黙ってディスクに残さないため）。ページを読み込み直すと消え、その段落は押せなくなる
+ * - 段落の札（「文字起こしに失敗・Web Speech の字です」「もう一度」）の字は CSS の content で出す。
+ *   DOM の字にすると、コピー・要約・Notion・前の文脈（confirmedTailText など）に「もう一度」が混ざるため
+ * - ネットが切れていただけのものは、つながり直したら自動で送り直す。上限・残高・キーは、やっさんの側で直すものなのでボタンで
+ * - 送り直すのは、いま見ているタブの段落だけ（ほかのタブの DOM は持っていない）
+ */
+const failedChunks = new Map();   // failId → { blob, provisionalText, edges, failures, sid }
+let failedChunkSeq = 0;
+let failResending = false;
+const FAILED_CHUNK_MAX = 120;   // 20 秒のかたまりで 40 分ぶん（64kbps で 20MB 弱）。超えたら古いものから忘れる
+
+function rememberFailedChunk(entry) {
+  const id = 'f' + Date.now().toString(36) + (++failedChunkSeq);
+  failedChunks.set(id, entry);
+  while (failedChunks.size > FAILED_CHUNK_MAX) failedChunks.delete(failedChunks.keys().next().value);
+  return id;
+}
+function attachFailTag(p) {
+  if (!p) return;
+  p.querySelectorAll(':scope > .fail-tag').forEach(t => t.remove());
+  const e = failedChunks.get(p.dataset.failId);
+  if (!e) return;
+  const tag = document.createElement('div');
+  tag.className = 'fail-tag';
+  tag.contentEditable = 'false';
+  const label = document.createElement('span');
+  label.className = 'fail-label';
+  label.dataset.l = e.provisionalText ? '文字起こしに失敗・Web Speech の字です' : '文字起こしに失敗';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mini-retry';
+  btn.setAttribute('aria-label', 'もう一度');
+  tag.append(label, btn);
+  p.appendChild(tag);
+}
+function decorateFailedParagraphs(root = els.confirmed) {
+  root.querySelectorAll('.paragraph.audio-failed').forEach(attachFailTag);
+}
+/** いま見ているタブで、音声を覚えている失敗したところ */
+function failedParagraphsHere() {
+  return Array.from(els.confirmed.querySelectorAll('.paragraph.audio-failed'))
+    .filter(p => failedChunks.has(p.dataset.failId));
+}
+/** 「この録音のあいだ」の切り替えのうち、設定と違うもの（groqFailurePrompt で選んだもの） */
+function groqOverrideText() {
+  const o = state.groqOverride;
+  if (!o) return '';
+  const parts = [];
+  const wsSetting = state.settings.geminiLiveDisplay !== false;
+  if (typeof o.webSpeech === 'boolean' && o.webSpeech !== wsSetting) parts.push(o.webSpeech ? 'Web Speech を並走' : 'Web Speech を止めている');
+  if (typeof o.gemini === 'boolean' && o.gemini !== (state.settings.groqFallbackGemini === true)) parts.push(o.gemini ? '失敗したら Gemini' : '失敗しても Gemini に回さない');
+  return parts.join('・');
+}
+function updateFailNotice(animated = true) {
+  const box = document.getElementById('fail-notice');
+  if (!box) return;
+  const rowFail = document.getElementById('fail-row-chunks');
+  const rowOv = document.getElementById('fail-row-override');
+  const here = failedParagraphsHere();
+  const n = here.length;
+  const title = document.getElementById('fail-title');
+  const why = document.getElementById('fail-why');
+  if (n) {
+    if (failResending) {
+      title.textContent = `送り直しています（${n} か所）`;
+      why.textContent = `${usesGroqTranscribe() ? 'Groq' : 'Gemini'} に送っています`;
+    } else {
+      title.textContent = `文字起こしに失敗したところが ${n} か所`;
+      // 新しいものの理由から、重ならないように 2 つまで（「Groq は無料枠の上限・Gemini は残高切れ」）
+      const seen = new Set(), list = [];
+      for (const p of here.slice().reverse()) {
+        for (const f of failedChunks.get(p.dataset.failId).failures || []) {
+          if (seen.has(f.engine)) continue;
+          seen.add(f.engine); list.push(f.text);
+        }
+      }
+      why.textContent = list.slice(0, 2).join('・');
+    }
+  }
+  document.getElementById('btn-fail-resend').disabled = failResending;
+  const ov = groqOverrideText();
+  document.getElementById('fail-override-what').textContent = ov;
+  const opts = { instant: !animated };
+  if (window.Motion) {
+    Motion.reveal(rowFail, n > 0, opts);
+    Motion.reveal(rowOv, !!ov, opts);
+    Motion.reveal(box, n > 0 || !!ov, opts);
+  } else {
+    rowFail.hidden = !n; rowOv.hidden = !ov; box.hidden = !(n || ov);
+  }
+}
+/** 失敗したところを送り直す（ids を渡さなければ、いま見ているタブの全部）。1 つずつ順に（上限に当たっているときに一度に投げない） */
+async function resendFailedChunks(ids = null) {
+  if (failResending) return;
+  const list = ids ? ids.filter(id => failedChunks.has(id)) : failedParagraphsHere().map(p => p.dataset.failId);
+  if (!list.length) return;
+  failResending = true;
+  updateFailNotice();
+  diagLog.info(`文字起こしに失敗したところを送り直します（${list.length} か所）`);
+  try {
+    for (const id of list) {
+      const e = failedChunks.get(id);
+      const p = e && Array.from(els.confirmed.querySelectorAll('.paragraph.audio-failed')).find(x => x.dataset.failId === id);
+      if (!p) continue;   // そのあいだにタブを替えた・消した
+      failedChunks.delete(id);
+      await sendAudioChunkToGemini(e.blob, e.provisionalText, e.edges, p);
+      updateFailNotice();
+    }
+  } finally {
+    failResending = false;
+    updateFailNotice();
+  }
+}
+/** 「元に戻す」: 失敗の小窓で選んだ「この録音のあいだ」の切り替えをやめて、設定どおりに戻す */
+function restoreGroqOverride() {
+  const wsBefore = liveDisplayWanted();
+  state.groqOverride = null;
+  state.groqFailAsked = false;   // また失敗したら、もう一度聞く
+  diagLog.info('この録音のあいだの切り替えを元に戻しました（設定どおり）');
+  const wsNow = liveDisplayWanted();
+  if (state.isRecording && state.settings.inputMode === 'gemini-audio' && wsNow !== wsBefore) {
+    if (wsNow) startLiveDisplay(); else stopLiveDisplay();
+  }
+  updateFailNotice();
 }
 
 async function transcribeChunkWithGroq(blob, targetEl, edges, provisionalText = '') {
@@ -5091,14 +5249,23 @@ async function transcribeChunkWithGroq(blob, targetEl, edges, provisionalText = 
     }
   } catch (e) {
     const why = (e.message || e).toString().slice(0, 120);
+    // v0.24.170: どちらの AI が何で失敗したかを持たせる（送り直しの知らせに出す・describeAiFailure）
+    const groqFail = typeof describeAiFailure === 'function' ? describeAiFailure(e, 'Groq') : null;
     if (!groqMayFallBackToGemini()) {
       // v0.24.152: Gemini に回さない設定。Web Speech の字は呼び出し元で残る。録音中に一度だけ、切り替えるか聞く（groqFailurePrompt）
       diagLog.info(`Groq で文字にできませんでした（Gemini に回さない設定）: ${why}`);
       groqFailurePrompt();
+      if (groqFail) e.failures = [groqFail];
       throw e;
     }
     diagLog.info(`Groq で文字にできなかったので Gemini で文字にします: ${why}`);
-    return { text: await viaGemini(), engine: 'Gemini' };
+    try {
+      return { text: await viaGemini(), engine: 'Gemini' };
+    } catch (e2) {
+      diagLog.info(`Gemini でも文字にできませんでした: ${(e2.message || e2).toString().slice(0, 120)}`);
+      if (groqFail) e2.failures = [groqFail, describeAiFailure(e2, 'Gemini')];
+      throw e2;
+    }
   }
   if (!raw || !raw.trim() || !liveRefineReady()) return { text: raw || '', engine: 'Groq' };
   // 整形のあいだも、聞き取れた文字は見えているようにする（Web Speech の仮の文字より Groq のほうが確か）
@@ -10575,6 +10742,8 @@ function loadActiveSessionIntoDOM() {
   if (typeof applyLiveSummaryTab === 'function') applyLiveSummaryTab();   // v0.24.143: ライブ要約のタブを出すかも、タブごとに変わる
   const s = getActiveSession();
   els.confirmed.innerHTML = s?.transcript || '';
+  decorateFailedParagraphs();   // v0.24.170: 音声を覚えている失敗したところに「もう一度」
+  updateFailNotice(false);
   clearImageSelection();            // v0.22.1: 前のタブの画像の枠を消す
   releaseMemoObjectUrls();          // v0.22.0: 前のタブの blob: を解放してから
   els.memo.innerHTML = s?.memo || '';
@@ -13692,7 +13861,30 @@ if (els.btnNotionAutoPick) els.btnNotionAutoPick.addEventListener('click', async
   renderNotionAutoTargetOptions('fixed');
 });
 // v0.24.148: ネットがつながり直したら、Notion の失敗の表示を確かめ直す（起動時の登録。tests/browser/t-notion-settings-browser.js）
+// v0.24.170: 失敗したところの「もう一度」「もう一度送る」「元に戻す」（起動時の登録。tests/browser/t-resend-failed-browser.js）
+els.confirmed.addEventListener('mousedown', (e) => { if (e.target.closest('.mini-retry')) e.preventDefault(); });   // 本文に字の入る位置を置かない
+els.confirmed.addEventListener('click', (e) => {
+  const b = e.target.closest('.mini-retry');
+  if (!b) return;
+  e.preventDefault();
+  const p = b.closest('.paragraph');
+  if (p && p.dataset.failId) resendFailedChunks([p.dataset.failId]);
+});
+document.getElementById('btn-fail-resend')?.addEventListener('click', () => resendFailedChunks());
+document.getElementById('btn-fail-restore')?.addEventListener('click', () => restoreGroqOverride());
+{
+  // 知らせの高さぶん、右下の丸いボタンを上へ（知らせはばねで伸び縮みするので、毎回測る）
+  const fn = document.getElementById('fail-notice');
+  if (fn && window.ResizeObserver) {
+    // 拡大率のバー・辞書の札（画面の右下・左下に固定）も持ち上げるので :root に置く。ほかのタブを開いているあいだは 0（offsetHeight が 0）
+    new ResizeObserver(() => document.documentElement.style.setProperty('--fail-notice-h', (fn.hidden || !fn.offsetHeight ? 0 : fn.offsetHeight + 12) + 'px')).observe(fn);
+  }
+}
 window.addEventListener('online', () => {
+  // v0.24.170: ネットが切れていただけのところは、つながり直したら自動で送り直す（上限・残高・キーはボタンで）
+  const netOnly = failedParagraphsHere().map(p => p.dataset.failId)
+    .filter(id => (failedChunks.get(id).failures || []).every(f => f.kind === 'net'));
+  if (netOnly.length) setTimeout(() => resendFailedChunks(netOnly), 1500);
   if (typeof refreshNotionStatusAfterSuccess === 'function') refreshNotionStatusAfterSuccess();
   refreshKeyChecks({ onlyNet: true });   // v0.24.157: つながらなくて確かめられなかったキーを確かめ直す
 });

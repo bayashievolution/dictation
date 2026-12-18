@@ -2042,6 +2042,43 @@ mark.search-hit.current {
   pointer-events: none;
 }
 
+/* ───────── 文字起こしに失敗したところ (v0.24.170・見本 https://claude.ai/artifact/1G1DugE2Hek7vkuNR2sVDy ) ─────────
+   札の字は content で出す（DOM の字にすると、コピー・要約・Notion に「もう一度」が混ざる。app.js の attachFailTag） */
+.paragraph.audio-failed {
+  color: var(--text-muted);
+  padding: 0 10px;
+  border-left: 2px solid var(--caution);
+  background: rgba(255, 159, 10, 0.05);
+  border-radius: 0 4px 4px 0;
+}
+.fail-tag { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--caution);
+  user-select: none; -webkit-user-select: none; }
+.fail-label { flex: 1; min-width: 0; }
+.fail-label::before { content: attr(data-l); }
+.mini-retry { appearance: none; border: 1px solid var(--border); background: var(--bg-subtle); color: var(--text); border-radius: 999px;
+  font: inherit; font-size: 11.5px; line-height: 1.4; padding: 2px 9px 2px 7px; display: inline-flex; align-items: center; gap: 4px;
+  cursor: pointer; white-space: nowrap; }
+.mini-retry::before { content: ''; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.5 12a8.5 8.5 0 1 1-2.6-6.1L20.5 8.2'/%3E%3Cpath d='M20.5 3.8v4.4h-4.4'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.5 12a8.5 8.5 0 1 1-2.6-6.1L20.5 8.2'/%3E%3Cpath d='M20.5 3.8v4.4h-4.4'/%3E%3C/svg%3E") center / contain no-repeat; }
+.mini-retry::after { content: 'もう一度'; }
+.mini-retry:hover { border-color: var(--accent); color: var(--accent); }
+/* 画面の下の知らせ（下から出て、下へ戻って消える = Motion.reveal） */
+.fail-notice { flex: none; margin: 0 12px 12px; background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.fail-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.fail-row + .fail-row { border-top: 1px solid var(--border); }
+.fail-row .ai-caution { flex: 1; min-width: 0; }
+.fail-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.fail-txt strong { font-size: 13px; }
+.fail-txt small { font-size: 11.5px; color: var(--text-muted); }
+.fail-txt small:empty { display: none; }
+.fail-row .btn { white-space: nowrap; font-size: 12.5px; padding: 6px 12px; flex: none; }
+.fail-plain { flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-muted); }
+.fail-plain b { color: var(--text); font-weight: 600; }
+/* 知らせが出ているあいだは、右下の丸いボタンを知らせの上へ（重ならないように） */
+#pane-transcript .quick-chat-fab, #pane-transcript .scroll-bottom { bottom: calc(70px + var(--fail-notice-h, 0px)); }
+body:not(.chat-active) #zoom-bar, body:not(.chat-active) #dict-bar { bottom: calc(18px + var(--fail-notice-h, 0px)); }
+
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }

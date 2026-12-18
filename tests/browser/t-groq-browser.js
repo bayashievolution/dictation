@@ -122,7 +122,7 @@ async function sendOne(page) {
   {
     const { ctx, page, calls } = await open(browser, { ...base, apiKey: '', aiEnabled: false }, { groq: { status: 401, body: { error: 'bad key' } } });
     const paras = await sendOne(page);
-    eq('Gemini のキーも無ければ、失敗と出す（黙って消さない）', paras.map(p => p.cls + ' | ' + p.text.slice(0, 14)), ['paragraph needs-retry | [文字起こし失敗: Groq']);
+    eq('Gemini のキーも無ければ、失敗と出す（黙って消さない）', paras.map(p => p.cls + ' | ' + p.text.slice(0, 14)), ['paragraph audio-failed | （この15.0秒は文字にでき']  /* v0.24.170: 生のエラーは本文に書かない（送り直しは t-resend-failed-browser.js） */);
     eq('Gemini には送らない', calls.gemini, []);
     await ctx.close();
   }
@@ -206,7 +206,7 @@ async function sendOne(page) {
     const { ctx, page, calls } = await open(browser, { ...base, geminiEnabled: false, groqEnabled: false, aiEnabled: false });
     const paras = await sendOne(page);
     eq('どちらも切っていれば、どちらにも送らない', [calls.gemini, calls.groq], [[], 0]);
-    eq('失敗と正直に出す', paras.map(p => p.cls), ['paragraph needs-retry']);
+    eq('失敗と正直に出す', paras.map(p => p.cls), ['paragraph audio-failed']);
     await ctx.close();
   }
   {

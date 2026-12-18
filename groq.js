@@ -252,3 +252,46 @@ async function groqCheckKey(apiKey) {
   if (res.status === 401 || res.status === 403) return { kind: 'badkey', detail: `${res.status} ${body.slice(0, 160)}` };
   return { kind: 'net', detail: `${res.status} ${body.slice(0, 160)}` };
 }
+
+/**
+ * 文字起こしの失敗を、画面に出す短い言葉にする (v0.24.170)
+ *
+ * やっさん（2026-12-18）:「[Groq 失敗・Web Speech の結果です: Gemini API エラー (402): { "error": { ]」「Geminiも失敗してる？」。
+ * 前は生のエラーの頭 40 字を本文に書いていたので、どちらの AI が何で失敗したか分からなかった（Gemini の失敗が Groq の失敗に見えた）。
+ * 知らせ（失敗したところの送り直し）の 2 行目に「Groq は無料枠の上限・Gemini は残高切れ」のように出す。
+ *
+ * kind は送り直しの決め手: 'net' だけはネットがつながり直したら自動で送り直す。
+ * 上限（429）・残高（402）・キー（401/403）は、待つ・入金する・キーを直すのがやっさんの側なので、ボタンで送り直す。
+ *
+ * 429 の中身は Groq の返事の字で見分ける（実物: "Rate limit reached for model `whisper-large-v3` ... on seconds of audio per hour (ASPH)"）。
+ * 見分けられなければ「無料枠の上限」とだけ言う（どの上限か言い切らない）。
+ * @returns {{ engine: string, kind: 'net'|'limit'|'credit'|'key'|'server'|'other', text: string }}
+ */
+function describeAiFailure(e, engineHint = '') {
+  const msg = String((e && e.message) || e || '');
+  const status = Number(e && e.status) || Number((msg.match(/\((\d{3})\)/) || [])[1]) || 0;
+  const engine = /^Gemini/.test(msg) ? 'Gemini' : /^Groq/.test(msg) ? 'Groq' : (engineHint || 'AI');
+  let kind = 'other', why = 'うまくいきませんでした';
+  if (!status && /failed to fetch|networkerror|network error|load failed|err_internet|err_network/i.test(msg)) {
+    kind = 'net'; why = 'ネットにつながりませんでした';
+  } else if (status === 402) {
+    kind = 'credit'; why = '残高切れ';
+  } else if (status === 429 || /回数の上限に当たり続けました/.test(msg)) {
+    kind = 'limit';
+    if (engine === 'Groq') {
+      why = /audio per hour|\(ASPH\)/i.test(msg) ? '1時間の音声の上限'
+        : /audio per day|\(ASD\)/i.test(msg) ? '1日の音声の上限'
+        : /requests per minute|\(RPM\)/i.test(msg) ? '1分の回数の上限'
+        : /requests per day|\(RPD\)/i.test(msg) ? '1日の回数の上限'
+        : '無料枠の上限';
+    } else {
+      why = '回数の上限';
+    }
+  } else if (status === 401 || status === 403 || /API key not valid|API_KEY_INVALID/i.test(msg)) {
+    kind = 'key'; why = 'キーが正しくありません';
+  } else if (status >= 500) {
+    kind = 'server'; why = '向こうの不具合';
+  }
+  return { engine, kind, text: `${engine} は${why}` };
+}
+window.describeAiFailure = describeAiFailure;
