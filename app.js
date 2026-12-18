@@ -2652,7 +2652,29 @@ function stopContextExtractTimer() {
   }
 }
 
+/**
+ * 録音を始める。始めている途中（マイクを待っているあいだ）にもう一度押されても、2 本目を始めない (v0.24.171)
+ *
+ * やっさん（2026-12-18）:「止めても録音されつづける？かもしれない」。
+ * state.isRecording はマイクが取れてから true になるので、そのあいだ（ふつう 0.1〜1 秒。Bluetooth のマイクや
+ * 選んだマイクのときは長い）はボタンがまだ「録音」のまま。そこでもう一度押すと startRecording が 2 本走り、
+ * 1 本目のマイク・録音機・話者判別用の録音機（保持がオンなら IndexedDB に書き続ける）が state から外れて、
+ * 停止で止まらずに残っていた（tests/browser/t-record-double-start-browser.js で、止めたあとも 1 本目のマイクが live のまま）
+ */
 async function startRecording() {
+  if (state.recStarting) {
+    diagLog.info('録音を始めている途中なので、もう一度押されたのは無視しました');
+    return;
+  }
+  state.recStarting = true;
+  try {
+    return await startRecordingNow();
+  } finally {
+    state.recStarting = false;
+  }
+}
+
+async function startRecordingNow() {
   // v0.24.55: この録音のあいだに Gemini をどれだけ使ったかを数え直す（止めたときに診断ログへ）
   if (typeof geminiUsageReset === 'function') geminiUsageReset();
   // v0.24.152: Groq に失敗したときの「この録音のあいだだけ」の切り替えは、次の録音で設定どおりに戻す。
@@ -4299,14 +4321,23 @@ async function startGeminiAudioRecording() {
     audioOpts.deviceId = { exact: state.settings.audioDeviceId };
   }
   const constraints = { audio: audioOpts };
+  let stream;
   try {
-    state.audioStream = await navigator.mediaDevices.getUserMedia(constraints);
+    stream = await navigator.mediaDevices.getUserMedia(constraints);
   } catch (e) {
     console.error('getUserMedia failed:', e);
     setStatus('error', 'マイク取得失敗');
     showMicDeniedGuide(e.message || e.name);
     return;
   }
+  // v0.24.171: マイクを待っているあいだに、ほかの経路で録音が始まっていたら、取ったマイクはすぐ返す
+  // （前の録音のマイクを state から外すと、停止で止められなくなる。startRecording の説明）
+  if (state.isRecording || state.audioStream) {
+    diagLog.info('録音がすでに動いているので、取ったマイクを返しました');
+    stream.getTracks().forEach(t => t.stop());
+    return;
+  }
+  state.audioStream = stream;
 
   // v0.18.4: 要求した制約が本当に効いているかは getSettings() でしか分からない。
   // autoGainControl が true のままだと、静かになるとゲインが上がって暗騒音が
@@ -4402,6 +4433,11 @@ async function startGeminiAudioRecording() {
   } catch (e) {
     console.error('recorder start failed:', e);
     setStatus('error', '録音開始失敗: ' + e.message);
+    // v0.24.171: 始められなかったら、取ったマイクと検出器を返す（残すと、次に押したときに「動いている」とみなして始められない）
+    state.mediaRecorder = null;
+    if (state.silenceDetector) { try { state.silenceDetector.close(); } catch {} state.silenceDetector = null; }
+    state.audioStream.getTracks().forEach(t => t.stop());
+    state.audioStream = null;
     return;
   }
 
