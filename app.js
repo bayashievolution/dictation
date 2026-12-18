@@ -824,6 +824,10 @@ function recordingLabel() {
   return usesGroqTranscribe() ? '聞き取り中 (Groq)' : '聞き取り中 (Gemini)';
 }
 
+// v0.24.176: Groq で聞き取るときのかたまりの長さ（無料枠 1日 100 回に合わせる。startRecordingNow で使う）
+const GROQ_CHUNK_MIN_MS = 150 * 1000;
+const GROQ_CHUNK_MAX_MS = 180 * 1000;
+
 /** 音声を文字にするのを Groq に任せるか (v0.24.83)。キーが無ければ Gemini のまま */
 function usesGroqTranscribe() {
   if (state.settings.groqEnabled === false || !state.settings.groqApiKey) return false;
@@ -2904,6 +2908,22 @@ function liveSummaryTick() {
   if (!liveSummaryActive() || state.liveSummaryBusy) return;
   const ms = clampLiveSummaryMinutes(state.settings.liveSummaryMin) * 60 * 1000;
   if (Date.now() - (state.liveSummaryLastAt || 0) < ms) return;
+  // v0.24.176: Groq の 3 分のかたまりのときは、時計では走らせず、かたまりが字になった直後に走らせる（liveSummaryAfterChunk）。
+  // 時計で走らせると、最大 3 分ぶんの話がまだ字になっておらず要約に入らない（やっさん「ライブ要約のタイミングも調整してね」）。
+  // ただし、かたまりが 4 分を超えて字にならない（失敗が続く）ときは、待たずに時計で走らせる
+  if (state.groqLongChunks && Date.now() - (state.lastChunkConfirmedAt || 0) < GROQ_CHUNK_MAX_MS + 60 * 1000) return;
+  runLiveSummary({ sessionId: state.recordingSessionId || state.activeId });
+}
+
+/**
+ * かたまりが字になった直後に、ライブ要約の番が来ていれば走らせる (v0.24.176)。
+ * 間隔より 1 分以内に早いだけなら、いま走らせる（次のかたまりまで 3 分待つと、間隔より 2 分以上遅れるため）
+ */
+function liveSummaryAfterChunk() {
+  state.lastChunkConfirmedAt = Date.now();
+  if (!state.groqLongChunks || !state.isRecording || !liveSummaryActive() || state.liveSummaryBusy) return;
+  const ms = clampLiveSummaryMinutes(state.settings.liveSummaryMin) * 60 * 1000;
+  if (Date.now() - (state.liveSummaryLastAt || 0) < ms - 60 * 1000) return;
   runLiveSummary({ sessionId: state.recordingSessionId || state.activeId });
 }
 
@@ -4457,7 +4477,8 @@ async function startGeminiAudioRecording() {
     + `最短=${state.settings.audioChunkSec || 12}秒 `
     + (state.settings.audioSilenceCut !== false && state.silenceDetector
         ? `最長=${state.settings.audioChunkMaxSec || 20}秒 (無音位置で区切る)`
-        : '(固定間隔)'));
+        : '(固定間隔)')
+    + (usesGroqTranscribe() ? '・Groq なので 150〜180 秒で区切る' : ''));
   setRecordingUI(true);
   startContextExtractTimer();   // v0.16.1
   startLiveSummaryTimer();      // v0.24.22
@@ -4466,12 +4487,22 @@ async function startGeminiAudioRecording() {
   resetLongSilenceTimer();
 
   // チャンク区切り（v0.18.0: 無音位置で切る。判断は decideChunkCut）
-  const minMs = Math.max(5, Math.min(60, state.settings.audioChunkSec || 12)) * 1000;
+  let minMs = Math.max(5, Math.min(60, state.settings.audioChunkSec || 12)) * 1000;
   const useSilenceCut = state.settings.audioSilenceCut !== false && !!state.silenceDetector;
   // 最長は最短より短くできない。既定は 20 秒
-  const maxMs = useSilenceCut
+  let maxMs = useSilenceCut
     ? Math.max(minMs + 2000, Math.min(90, state.settings.audioChunkMaxSec || 20) * 1000)
     : minMs;
+  // v0.24.176: Groq で聞き取るときは 2 分半〜3 分で区切る。
+  // 2026-12 に Groq の無料枠が「1日 100 回」に減った（やっさんの実機の 429「Limit 100, Used 100」）。
+  // 20 秒ごとだと 100 回は録音およそ 25 分で尽きる。3 分なら約 5 時間（やっさんの指定「3分」・無料のままでいける道）。
+  // 確定の字が来るのは 3 分ごとになるので、あいだは Web Speech の下書きでつなぐ。設定の秒数は Gemini で聞き取るときに使う
+  state.groqLongChunks = usesGroqTranscribe();   // ライブ要約も、かたまりが字になったところで走らせる（liveSummaryAfterChunk）
+  state.lastChunkConfirmedAt = Date.now();
+  if (state.groqLongChunks) {
+    minMs = GROQ_CHUNK_MIN_MS;
+    maxMs = useSilenceCut ? GROQ_CHUNK_MAX_MS : GROQ_CHUNK_MIN_MS;
+  }
 
   state.chunkStartedAt = Date.now();
   state.chunkStartedAtSilence = true;   // 録音開始直後は必ず「頭から」
@@ -4874,6 +4905,7 @@ async function sendAudioChunkToGemini(blob, provisionalText = '', edges = null, 
       maybeWarnLiveSilent();   // v0.24.19
       // 遅延ミドル整形をチェック
       maybeConsolidateShortChunks();
+      liveSummaryAfterChunk();   // v0.24.176
     } else if (provisionalText && isClearlySilentChunk(edges)) {
       // v0.24.152: 無音のかたまりに付いた Web Speech の字は、前のかたまりの分が遅れて届いたもの（判断根拠は isClearlySilentChunk）
       diagLog.info(`無音のかたまり（最大 ${Math.round(edges.maxDb)}dB）に付いた Web Speech の字は前の分の遅れとみて表示しない（${provisionalText.slice(0, 20)}）`);
