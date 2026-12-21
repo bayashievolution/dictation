@@ -3843,6 +3843,9 @@ p.settings-lead { margin: -2px 0 8px; }
 .usage-ring .ring-label { font-size: 11.5px; color: var(--text-muted); margin-top: 4px; white-space: nowrap; }
 .usage-ring.low .ring-label, .usage-ring.low .ring-left { color: var(--caution); }
 .usage-ring.over .ring-label, .usage-ring.over .ring-left { color: var(--danger); }
+/* v0.24.179: モデルの輪の名前の下の行（使用中・使い切り）。空でも行の高さをとって、輪の高さをそろえる */
+.usage-ring .ring-label .use { display: block; min-height: 1.4em; line-height: 1.4; font-size: 11px; margin-top: 1px; color: var(--accent); }
+.usage-ring.over .ring-label .use { color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { .usage-ring .ring-rem { transition: none; } }
 .usage-ring .ring-val { display: flex; align-items: baseline; justify-content: center; white-space: nowrap; }
 .usage-ring.big .ring-center b { font-size: 22px; }

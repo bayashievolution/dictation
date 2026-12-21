@@ -12192,23 +12192,20 @@ function animateUsageRings(root) {
   });
 }
 /**
- * 「この1分の回数」の輪だけ、設定を開いているあいだ毎秒動かす (v0.24.172)
- * 1 分たつと戻るので、開いたときの値のままだと嘘になる。描き直さずに値と弧だけ変える（弧は CSS の transition で動く）
+ * Groq のモデルごとの今日の回数の輪 (v0.24.179・見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg の輪 A)
+ * 名前の下の行は、いま送っているモデルに「使用中」、Groq に断られて使い切ったモデルに「使い切り」。
+ * どちらでもないときも行の高さはとっておく（やっさん「使用中が出ているからか、輪の高さが少しずれてるのが気になる」）。
+ * Groq に「使い切った」と断られたら（groq.js の dictation:groqExhausted）、こちらの数が少なくても 0 にする（Groq の数が正しい）
  */
-function tickUsageMinuteRing() {
-  const slot = document.getElementById('usage-ring-min');
-  const r = slot && slot.querySelector('.usage-ring');
-  if (!r || !r.offsetParent || typeof usageLoad !== 'function') return;   // 設定が閉じていれば何もしない（入れ物は display: contents なので輪で見る）
-  const m = usageGroqNow(usageLoad(), new Date()).minReq;
-  const rem = Math.max(0, Math.min(1, 1 - m / GROQ_FREE.minReq));
-  if (r.dataset.rem === rem.toFixed(4)) return;
-  r.dataset.rem = rem.toFixed(4);
-  r.classList.toggle('low', rem > 0 && rem < 0.2);
-  r.classList.toggle('over', rem <= 0);
-  r.querySelector('.ring-val').innerHTML = `<b>${Math.max(0, GROQ_FREE.minReq - m)}</b><small>回</small>`;
-  r.querySelector('.ring-rem').style.strokeDashoffset = (2 * Math.PI * 42 * (1 - rem)).toFixed(2);
+function groqModelRing(model, name, g, now) {
+  const limit = (g.limitBy && g.limitBy[model]) || GROQ_FREE.dayReq;
+  const ex = typeof groqExhaustedLoad === 'function' ? groqExhaustedLoad() : {};
+  const exhausted = ex[model] > now.getTime();
+  const used = exhausted ? limit : Math.min(limit, (g.dayReqBy && g.dayReqBy[model]) || 0);
+  const order = typeof groqModelsToTry === 'function' ? groqModelsToTry(GROQ_DEFAULT_MODEL, now.getTime(), ex) : [GROQ_DEFAULT_MODEL];
+  const note = order[0] === model && !exhausted ? '使用中' : exhausted ? '使い切り' : '';
+  return usageRing(`${name}<span class="use">${note}</span>`, used, limit, `<b>${fmtNum(Math.max(0, limit - used))}</b><small>回</small>`);
 }
-setInterval(tickUsageMinuteRing, 1000);
 
 /**
  * Gemini の今月のトークンの輪 (v0.24.173・やっさん「せっかくならここも輪っかにしてデザインを合わせてほしい」)
@@ -12289,12 +12286,13 @@ function renderUsageCard() {
     </div>
     <div class="usage-block">
       <div class="usage-head"><strong>Groq Whisper</strong><span class="usage-sub">無料枠の残り</span></div>
-      <!-- v0.24.172: 1 分の回数を足して 2 つずつ 2 段（日の 2 つが上、いまの 2 つが下。見本 https://claude.ai/artifact/9NpPMcAQydEN984XAQsuLn の B） -->
+      <!-- v0.24.179: 上にモデルごとの今日の回数、下に今日の音声・この1時間の音声（見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg の輪 A）。
+           1 分の回数の輪（v0.24.172）は外した: 3 分ごとに送るので 1 分に何回も送らない -->
       <div class="usage-rings usage-rings-grid">
+        ${groqModelRing('whisper-large-v3', 'large-v3', g, now)}
+        ${groqModelRing('whisper-large-v3-turbo', 'turbo', g, now)}
         ${usageRing('今日の音声', g.daySec, GROQ_FREE.daySec, fmtRingSec(GROQ_FREE.daySec - g.daySec))}
-        ${usageRing('今日の回数', g.dayReq, GROQ_FREE.dayReq, `<b>${fmtNum(Math.max(0, GROQ_FREE.dayReq - g.dayReq))}</b><small>回</small>`)}
         ${usageRing('この1時間の音声', g.hourSec, GROQ_FREE.hourSec, fmtRingSec(GROQ_FREE.hourSec - g.hourSec))}
-        <span id="usage-ring-min">${usageRing('この1分の回数', g.minReq, GROQ_FREE.minReq, `<b>${Math.max(0, GROQ_FREE.minReq - g.minReq)}</b><small>回</small>`)}</span>
       </div>
       <!-- v0.24.140: 「Groq の返事では、残り ◯ 回です。」は出さない（輪の数と 2 つ並んで、どちらを信じるか迷う・やっさんの指定）。返事の値は usage.js に覚えたまま -->
       <div class="usage-actions"><button type="button" class="usage-reset" id="btn-usage-reset-groq">リセット</button></div>

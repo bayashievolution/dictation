@@ -26,8 +26,12 @@ const USAGE_KEY = 'dictation:usage';
  */
 const GEMINI_PRICE_PER_M = { text: 0.30, audio: 1.00, output: 2.50 };
 
-/** Groq の Whisper の無料枠（spokenly.app の一覧・2026-11 の調べ。比較ページの調査と同じ値） */
-const GROQ_FREE = { daySec: 28800, hourSec: 7200, dayReq: 2000, minReq: 20 };
+/**
+ * Groq の Whisper の無料枠（spokenly.app の一覧・2026-11 の調べ。比較ページの調査と同じ値）。
+ * v0.24.179: 1 日の回数は 2000 → 100。2026-12-18 にやっさんの実機の 429 が「Limit 100」と返した。回数はモデルごとに数える。
+ * Groq が返事のヘッダ（x-ratelimit-limit-requests）で上限を教えてくれたら、そちらを使う（groqDayReqLimit）
+ */
+const GROQ_FREE = { daySec: 28800, hourSec: 7200, dayReq: 100, minReq: 20 };
 
 function usageLoad() {
   try { return JSON.parse(localStorage.getItem(USAGE_KEY) || '{}') || {}; } catch (_) { return {}; }
@@ -64,14 +68,21 @@ function usageAddGeminiTo(u, feature, meta, now) {
 }
 
 /** Groq の 1 回ぶんを足す（純関数）。durSec は実際の長さ。数えるのは 10 秒未満を 10 秒に切り上げた値 */
-function usageAddGroqTo(u, durSec, headers, now) {
+function usageAddGroqTo(u, durSec, headers, now, model) {
   const sec = Math.max(10, Number(durSec) || 0);
   const day = usageDayKey(now), hour = usageHourKey(now);
   u.groq = u.groq || {};
   const g = u.groq;
-  if (g.day !== day) { g.day = day; g.daySec = 0; g.dayReq = 0; }
+  if (g.day !== day) { g.day = day; g.daySec = 0; g.dayReq = 0; g.dayReqBy = {}; }
   if (g.hour !== hour) { g.hour = hour; g.hourSec = 0; }
   g.daySec += sec; g.dayReq += 1; g.hourSec += sec;
+  // v0.24.179: 回数はモデルごとにも数える（Groq の無料枠はモデルごと。large-v3 を使い切ったら turbo へ・v0.24.177）
+  if (model) {
+    g.dayReqBy = g.dayReqBy || {};
+    g.dayReqBy[model] = (g.dayReqBy[model] || 0) + 1;
+    const lim = Number(headers && headers['x-ratelimit-limit-requests']);
+    if (lim > 0) { g.limitBy = g.limitBy || {}; g.limitBy[model] = lim; }
+  }
   if (headers && Object.keys(headers).length) g.headers = { at: (now || new Date()).getTime(), ...headers };
   return u;
 }
@@ -98,6 +109,9 @@ function usageGroqNow(u, now) {
     dayReq: g.day === day ? g.dayReq || 0 : 0,
     hourSec: g.hour === hour ? g.hourSec || 0 : 0,
     minReq: (g.sends || []).filter(x => (now || new Date()).getTime() - x < 60000).length,   // v0.24.172: 直近 60 秒に送った回数
+    // v0.24.179: モデルごとの今日の回数。モデルを分けて数える前（この版より前）の回数は、large-v3 のものとみる
+    dayReqBy: g.day === day ? (g.dayReqBy || (g.dayReq ? { 'whisper-large-v3': g.dayReq } : {})) : {},
+    limitBy: g.limitBy || {},
     headers: g.headers && g.headers.at && (now || new Date()).getTime() - g.headers.at < 60 * 60 * 1000 ? g.headers : null,
   };
 }
@@ -110,7 +124,7 @@ function usageGeminiCost(mon) {
 
 // 本体から呼ぶ口（localStorage に読み書きする）
 function usageRecordGemini(feature, meta) { usageSave(usageAddGeminiTo(usageLoad(), feature, meta)); }
-function usageRecordGroq(durSec, headers) { usageSave(usageAddGroqTo(usageLoad(), durSec, headers)); }
+function usageRecordGroq(durSec, headers, model) { usageSave(usageAddGroqTo(usageLoad(), durSec, headers, undefined, model)); }
 function usageRecordGroqSend() { usageSave(usageAddGroqSendTo(usageLoad())); }
 
 if (typeof window !== 'undefined') {

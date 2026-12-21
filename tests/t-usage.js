@@ -58,6 +58,21 @@ if (typeof ctx.usageAddGroqSendTo !== 'function') { console.log('✕ usageAddGro
   eq('送っただけでは日の回数・音声は増えない（それは返事が来てから）', [u.groq.dayReq || 0, u.groq.daySec || 0], [0, 0]);
   eq('無料枠は 1 分に 20 回', require('vm').runInContext('GROQ_FREE.minReq', ctx), 20);
 }
+console.log('■ Groq の今日の回数はモデルごとにも数える（v0.24.179）');
+{
+  const t = s => new Date(s);
+  let u = {};
+  u = ctx.usageAddGroqTo(u, 180, { 'x-ratelimit-limit-requests': '100' }, t('2026-12-21T10:00:00'), 'whisper-large-v3');
+  u = ctx.usageAddGroqTo(u, 180, {}, t('2026-12-21T10:03:00'), 'whisper-large-v3');
+  u = ctx.usageAddGroqTo(u, 180, {}, t('2026-12-21T10:06:00'), 'whisper-large-v3-turbo');
+  const g = ctx.usageGroqNow(u, t('2026-12-21T10:07:00'));
+  eq('モデルごとの回数', JSON.parse(JSON.stringify(g.dayReqBy)), { 'whisper-large-v3': 2, 'whisper-large-v3-turbo': 1 });
+  eq('合わせた回数', g.dayReq, 3);
+  eq('Groq が返した上限を覚える', JSON.parse(JSON.stringify(g.limitBy)), { 'whisper-large-v3': 100 });
+  eq('日が変わったら 0', JSON.parse(JSON.stringify(ctx.usageGroqNow(u, t('2026-12-22T00:01:00')).dayReqBy)), {});
+  eq('モデルを分ける前の回数は large-v3 のものとみる', JSON.parse(JSON.stringify(ctx.usageGroqNow({ groq: { day: '2026-12-21', dayReq: 5 } }, t('2026-12-21T12:00:00')).dayReqBy)), { 'whisper-large-v3': 5 });
+  eq('無料枠の 1 日の回数は 100 回（2026-12 に Groq が減らした）', require('vm').runInContext('GROQ_FREE.dayReq', ctx), 100);
+}
 
 console.log(fail ? `\n✕ ${fail} 件失敗` : '\nすべて通過');
 process.exit(fail ? 1 : 0);

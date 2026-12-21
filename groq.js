@@ -240,7 +240,7 @@ async function groqTranscribeOnce({ apiKey, audioBlob, ext, prompt, model, durat
     if (typeof usageRecordGroq === 'function') {
       const headers = {};
       res.headers.forEach((v, k) => { if (/^x-ratelimit-/i.test(k)) headers[k.toLowerCase()] = v; });
-      usageRecordGroq(durationSec || (audioBlob.size * 8 / 64000), headers);
+      usageRecordGroq(durationSec || (audioBlob.size * 8 / 64000), headers, model);   // v0.24.179: モデルごとにも数える
     }
     const picked = groqPickText(await res.json(), { quiet });
     if (picked.dropped.length && window.diagLog) {

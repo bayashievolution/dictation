@@ -307,7 +307,7 @@
       if (typeof usageRecordGroq === 'function') {
         const headers = {};
         res.headers.forEach((v, k) => { if (/^x-ratelimit-/i.test(k)) headers[k.toLowerCase()] = v; });
-        usageRecordGroq(Number(data.duration) || await wavSeconds(wavBlob), headers);
+        usageRecordGroq(Number(data.duration) || await wavSeconds(wavBlob), headers, el('groq-model').value);   // v0.24.179: モデルごとにも
       }
       return { text: String(data.text || '').trim(), ms, suspicious: sttSuspiciousSegments(data.segments) };
     }

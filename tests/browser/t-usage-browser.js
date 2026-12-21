@@ -56,20 +56,20 @@ const eq = (label, got, want) => {
   eq('Gemini のトークン数と料金の目安が出る', [text.includes('1,020'), text.includes('料金の目安')], [true, true]);
   // v0.24.111: 3 つの輪（上に 1 つ・下に 2 つ）。輪は残りで、使うほど減る
   const rings = await page.$$eval('#usage-card .usage-ring', ns => ns.map(n => ({ label: n.querySelector('.ring-label').textContent, val: n.querySelector('.ring-val').textContent, rem: Number(n.dataset.rem), big: n.classList.contains('big'), top: Math.round(n.getBoundingClientRect().top) })));
-  // v0.24.172: 1 分の回数を足して 2 つずつ 2 段（見本 https://claude.ai/artifact/9NpPMcAQydEN984XAQsuLn の B）
-  eq('輪は 4 つ（上に今日の 2 つ・下にいまの 2 つ）', rings.map(r => r.label), ['今日の音声', '今日の回数', 'この1時間の音声', 'この1分の回数']);
+  // v0.24.179: 上にモデルごとの今日の回数、下に今日の音声・この1時間の音声（見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg の輪 A）
+  eq('輪は 4 つ（上に large-v3・turbo、下に今日の音声・この1時間の音声）', rings.map(r => r.label), ['large-v3使用中', 'turbo', '今日の音声', 'この1時間の音声']);
   eq('4 つとも同じ大きさ（v0.24.114）', await page.$$eval('#usage-card .usage-ring svg', ns => new Set(ns.map(n => Math.round(n.getBoundingClientRect().width))).size), 1);
   eq('2 つずつ 2 段', [rings[0].top === rings[1].top, rings[2].top === rings[3].top, rings[0].top < rings[2].top], [true, true, true]);
-  eq('残り（1,999 回・15 秒使った分だけ減る・1 分の残り 19 回）', [rings[1].val, rings[0].rem, rings[3].val], ['1,999回', Number((1 - 15 / 28800).toFixed(4)), '19回']);
+  eq('上の段の輪の高さがそろう（「使用中」の行があってもなくても）', await page.$$eval('#usage-card .usage-ring', ns => Math.round(ns[0].getBoundingClientRect().height) === Math.round(ns[1].getBoundingClientRect().height)), true);
+  eq('残り（Groq の返事の上限 2000 回から 1 回・15 秒使った分だけ減る）', [rings[0].val, rings[1].val, rings[2].rem], ['1,999回', '100回', Number((1 - 15 / 28800).toFixed(4))]);
   await page.waitForTimeout(1500);
-  eq('輪は残りの長さまで減る', await page.evaluate(() => { const a = document.querySelector('#usage-card .usage-ring:nth-of-type(1) .ring-rem'); return Number(a.style.strokeDashoffset) > 0; }), true);
-  console.log('\n■ 1 分の回数は、開いているあいだ毎秒動く（v0.24.172）');
-  await page.evaluate(() => { for (let i = 0; i < 17; i++) usageRecordGroqSend(); });
-  await page.waitForTimeout(1300);
-  eq('送ると減る・2 割を切ったらオレンジ', await page.$eval('#usage-ring-min .usage-ring', n => [n.querySelector('.ring-val').textContent, n.classList.contains('low')]), ['2回', true]);
-  await page.evaluate(() => { const u = JSON.parse(localStorage.getItem('dictation:usage')); u.groq.sends = u.groq.sends.map(x => x - 61000); localStorage.setItem('dictation:usage', JSON.stringify(u)); });
-  await page.waitForTimeout(1300);
-  eq('1 分たつと戻る', await page.$eval('#usage-ring-min .usage-ring', n => [n.querySelector('.ring-val').textContent, n.classList.contains('low')]), ['20回', false]);
+  eq('輪は残りの長さまで減る', await page.evaluate(() => { const a = document.querySelector('#usage-card .usage-ring:nth-of-type(3) .ring-rem'); return Number(a.style.strokeDashoffset) > 0; }), true);
+  console.log('\n■ large-v3 を使い切ったら、turbo が「使用中」に（v0.24.179）');
+  await page.evaluate(() => { localStorage.setItem('dictation:groqExhausted', JSON.stringify({ 'whisper-large-v3': Date.now() + 3600e3 })); renderUsageCard(); });
+  await page.waitForTimeout(200);
+  eq('large-v3 は 0 回・使い切り（赤）、turbo が使用中', await page.$$eval('#usage-card .usage-ring', ns => ns.slice(0, 2).map(n => [n.querySelector('.ring-label').textContent, n.querySelector('.ring-val').textContent, n.classList.contains('over')])),
+    [['large-v3使い切り', '0回', true], ['turbo使用中', '100回', false]]);
+  await page.evaluate(() => { localStorage.removeItem('dictation:groqExhausted'); renderUsageCard(); });
   eq('Groq の返事の残りは出さない（v0.24.140・輪の数と並んで迷うため）', text.includes('Groq の返事では'), false);
   eq('一番下は「このアプリから送ったデータを集計しています。」（v0.24.139）', text.includes('このアプリから送ったデータを集計しています。'), true);
 
