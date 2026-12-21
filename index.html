@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&family=Noto+Serif+JP:wght@400;500;600&family=M+PLUS+1p:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;600&family=Kosugi+Maru&family=Sawarabi+Gothic&family=Shippori+Mincho:wght@400;600&family=Kaisei+Opti:wght@400;500&family=Klee+One:wght@400;600&family=Yomogi&family=Source+Code+Pro:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=0.24.180" />
+  <link rel="stylesheet" href="style.css?v=0.24.181" />
 </head>
 <body>
   <div id="app">
@@ -640,6 +640,15 @@
                   <select id="input-audio-device"></select>
                   <small class="field-hint">AIでの聞き取りに使用する音声入力デバイスを指定します。</small>
                 </label>
+                <!-- v0.24.181: 入力の確認（見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg）。描くのは input-meter.js、つなぐのは app.js の startMeterLoop -->
+                <div class="field input-meter-field">
+                  <span class="field-label">入力の確認</span>
+                  <div class="input-meter">
+                    <canvas id="input-meter-canvas" aria-hidden="true"></canvas>
+                    <div class="input-meter-track"><i id="input-meter-line"></i></div>
+                    <div class="input-meter-foot"><span>いちばん大きい音 <b id="input-meter-db">-</b> dB</span><span class="input-meter-warn" id="input-meter-warn"></span></div>
+                  </div>
+                </div>
                 <label class="field field-row">
                   <input id="input-gemini-live-display" type="checkbox" />
                   <span>リアルタイム表示を使う（Web Speech を並走）<small class="field-hint" style="display:block">AI の結果が返るまでの間、Web Speech が聞き取った文字を「未確定」として表示します。</small></span>
@@ -1372,23 +1381,24 @@
 
   <!-- ?v= はブラウザのキャッシュ避け。**更新のたびに manifest.json の version に合わせること**
        （v0.17.4 のまま止まっていて、HTML版で古い JS が使われうる状態だった） -->
-  <script src="icons.js?v=0.24.180"></script>
-  <script src="motion.js?v=0.24.180"></script>
-  <script src="confirm-fx.js?v=0.24.180"></script>
-  <script src="usage.js?v=0.24.180"></script>
-  <script src="claude-watch.js?v=0.24.180"></script>
-  <script src="closed-tabs.js?v=0.24.180"></script>
-  <script src="sources.js?v=0.24.180"></script>
-  <script src="gemini.js?v=0.24.180"></script>
-  <script src="groq.js?v=0.24.180"></script>
-  <script src="notion.js?v=0.24.180"></script>
-  <script src="audio-store.js?v=0.24.180"></script>
-  <script src="claude-bridge.js?v=0.24.180"></script>
-  <script src="claude-installer.js?v=0.24.180"></script>
-  <script src="live-summary.js?v=0.24.180"></script>
-  <script src="image-store.js?v=0.24.180"></script>
-  <script src="gemini-files.js?v=0.24.180"></script>
-  <script src="term-dicts.js?v=0.24.180"></script>
-  <script src="app.js?v=0.24.180"></script>
+  <script src="icons.js?v=0.24.181"></script>
+  <script src="motion.js?v=0.24.181"></script>
+  <script src="confirm-fx.js?v=0.24.181"></script>
+  <script src="input-meter.js?v=0.24.181"></script>
+  <script src="usage.js?v=0.24.181"></script>
+  <script src="claude-watch.js?v=0.24.181"></script>
+  <script src="closed-tabs.js?v=0.24.181"></script>
+  <script src="sources.js?v=0.24.181"></script>
+  <script src="gemini.js?v=0.24.181"></script>
+  <script src="groq.js?v=0.24.181"></script>
+  <script src="notion.js?v=0.24.181"></script>
+  <script src="audio-store.js?v=0.24.181"></script>
+  <script src="claude-bridge.js?v=0.24.181"></script>
+  <script src="claude-installer.js?v=0.24.181"></script>
+  <script src="live-summary.js?v=0.24.181"></script>
+  <script src="image-store.js?v=0.24.181"></script>
+  <script src="gemini-files.js?v=0.24.181"></script>
+  <script src="term-dicts.js?v=0.24.181"></script>
+  <script src="app.js?v=0.24.181"></script>
 </body>
 </html>

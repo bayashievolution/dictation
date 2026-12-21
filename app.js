@@ -1120,6 +1120,136 @@ window.onClaudeWatchChange = () => {
   paintClaudeWatch();
 };
 
+/* ───────── 入力の確認（スペクトラムアナライザ） (v0.24.181) ─────────
+ *
+ * やっさん（2026-12-21）「音声入力のレベルを見る　これを見るとスペクトラムアナライザが出せるよね　音が本当に入っているか
+ * Line入力などをチェックするときにも　アナライザがあると便利」。見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg の「札の中」。
+ *   - 設定 → 詳細設定 → 音声入力 の「音声入力デバイス」の下（#input-meter）。見えているあいだだけ動く
+ *   - 録音中（AI で聞き取るとき）は、右上の札の左に 7 本の棒（.status-meter）
+ * 音は、録音中なら無音の検出器（createSilenceDetector）の AnalyserNode を借りる（マイクを 2 つ開かない）。
+ * 録音していないときは、設定の欄が見えているあいだだけ、欄で選んでいるマイクを開いて、見えなくなったら閉じる。
+ * Web Speech で聞き取るときは、このアプリはマイクの音に触れない（Chrome の音声認識が自分で聞く）ので、札の中には出さない
+ */
+const meterUi = { own: null, opening: false, loop: 0, big: null, mini: null, peak: -120, peakAt: 0, hiddenSince: 0, buf: null };
+
+/** 録音していないときに、設定の欄のためだけにマイクを開く。録音と同じく、Chrome の音の加工はすべて切る */
+async function openOwnMeter() {
+  if (meterUi.own || meterUi.opening) return;
+  meterUi.opening = true;
+  try {
+    const sel = document.getElementById('input-audio-device');
+    const dev = (sel && sel.value) || state.settings.audioDeviceId || '';
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    if (dev) audio.deviceId = { exact: dev };
+    const stream = await navigator.mediaDevices.getUserMedia({ audio });
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    const an = ctx.createAnalyser();
+    an.fftSize = 2048;
+    an.smoothingTimeConstant = 0;
+    ctx.createMediaStreamSource(stream).connect(an);
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const tbuf = new Float32Array(an.fftSize);
+    meterUi.own = {
+      dev, stream, ctx,
+      binCount: an.frequencyBinCount,
+      sampleRate: ctx.sampleRate || 48000,
+      spectrum(out) { an.getFloatFrequencyData(out); return out; },
+      levels() {
+        an.getFloatTimeDomainData(tbuf);
+        let pk = 0, sum = 0;
+        for (let i = 0; i < tbuf.length; i++) { const a = Math.abs(tbuf[i]); if (a > pk) pk = a; sum += a * a; }
+        return { peakDb: pk > 0 ? 20 * Math.log10(pk) : -120, hasSignal: sum > 0 };
+      },
+    };
+    // 開いているあいだに録音が始まった・欄が隠れた、なら閉じる（meterTick が見る）
+  } catch (e) {
+    diagLog.info(`入力の確認: マイクを開けませんでした（${e && (e.name || e.message)}）`);
+    meterUi.ownFailed = Date.now();
+  } finally {
+    meterUi.opening = false;
+  }
+}
+function closeOwnMeter() {
+  const o = meterUi.own;
+  meterUi.own = null;
+  if (!o) return;
+  try { o.stream.getTracks().forEach(t => t.stop()); } catch {}
+  try { o.ctx.close(); } catch {}
+}
+
+/** 札の中の小さな棒を出す・しまう（札の大きさは、アイランドのばねで伸び縮みする） */
+function syncStatusMeter() {
+  if (!els.status) return;
+  let c = els.status.querySelector('.status-meter');
+  const want = !!(state.isRecording && state.silenceDetector && state.silenceDetector.spectrum);
+  if (!c && !want) return;
+  if (!c) {
+    c = document.createElement('canvas');
+    c.className = 'status-meter';
+    c.setAttribute('aria-hidden', 'true');
+    c.hidden = true;   // 下で出す（札の大きさの伸び縮みも、そこで）
+    els.status.insertBefore(c, els.status.firstChild);
+  }
+  if (want) startMeterLoop();   // 作ったばかりの canvas は hidden が false なので、下の早帰りより先に回す
+  if (c.hidden === !want) return;
+  c.hidden = !want;
+  meterUi.miniSt = null;
+  if (statusIsland) statusIsland.relayout();
+}
+
+function startMeterLoop() {
+  if (meterUi.loop) return;
+  const tick = (now) => {
+    meterUi.loop = 0;
+    const big = document.getElementById('input-meter-canvas');
+    const bigShown = !!(big && big.offsetParent && big.getBoundingClientRect().height > 0
+      && !els.settingsModal.classList.contains('hidden'));
+    const mini = els.status && els.status.querySelector('.status-meter:not([hidden])');
+    // 音のもと: 録音中は検出器、そうでなければ設定の欄のためだけに開いたマイク
+    const det = state.silenceDetector && state.silenceDetector.spectrum ? state.silenceDetector : null;
+    if (det && meterUi.own) closeOwnMeter();
+    if (!det && bigShown) {
+      const sel = document.getElementById('input-audio-device');
+      if (meterUi.own && sel && sel.value !== meterUi.own.dev) closeOwnMeter();   // マイクを選び直した
+      if (!meterUi.own && !(meterUi.ownFailed && now - meterUi.ownFailed < 5000)) openOwnMeter();
+    }
+    if (!bigShown && meterUi.own) {
+      if (!meterUi.hiddenSince) meterUi.hiddenSince = now;
+      if (now - meterUi.hiddenSince > 800) closeOwnMeter();   // ほんの一瞬隠れただけ（スクロール中など）では閉じない
+    } else meterUi.hiddenSince = 0;
+    const src = det || meterUi.own;
+    if (src && (bigShown || mini)) {
+      if (!meterUi.buf || meterUi.buf.length !== src.binCount) meterUi.buf = new Float32Array(src.binCount);
+      src.spectrum(meterUi.buf);
+      const lv = src.levels();
+      if (lv.peakDb > meterUi.peak || now - meterUi.peakAt > 1200) { meterUi.peak = lv.peakDb; meterUi.peakAt = now; }
+      const color = getComputedStyle(document.documentElement).getPropertyValue(meterTone(meterUi.peak)).trim();
+      if (bigShown) {
+        meterUi.bigSt = meterStep(meterUi.bigSt, meterBands(meterUi.buf, src.sampleRate, 32), now);
+        drawMeterBars(big, meterUi.bigSt, { floor: -100, top: -20, gap: 2, peaks: true, color });
+        const line = document.getElementById('input-meter-line');
+        const pct = Math.max(0, Math.min(100, (lv.peakDb + 60) / 60 * 100));
+        line.style.width = pct.toFixed(1) + '%';
+        line.style.background = color;
+        const db = document.getElementById('input-meter-db');
+        const t = meterUi.peak > -90 ? String(Math.round(meterUi.peak)) : '-';
+        if (db.textContent !== t) db.textContent = t;
+        const w = document.getElementById('input-meter-warn');
+        const msg = meterWarning(meterUi.peak, lv.hasSignal);
+        if (w.textContent !== msg) { w.textContent = msg; w.classList.toggle('bad', meterUi.peak > -1); }
+      }
+      if (mini) {
+        meterUi.miniSt = meterStep(meterUi.miniSt, meterBands(meterUi.buf, src.sampleRate, 7), now);
+        drawMeterBars(mini, meterUi.miniSt, { floor: -100, top: -35, gap: 1.5, peaks: false, color });
+      }
+    }
+    // 設定が開いている・録音中のあいだだけ回す
+    if (bigShown || mini || meterUi.own || !els.settingsModal.classList.contains('hidden')) meterUi.loop = requestAnimationFrame(tick);
+  };
+  meterUi.loop = requestAnimationFrame(tick);
+}
+
 function setStatus(mode, label, detail) {
   if (statusIsland) statusIsland.prepare(label);   // v0.24.82: class を書き換える前に、いまの字の場所を覚える
   els.status.className = `status ${mode}` + (statusIsland ? ' island' : '');
@@ -1130,6 +1260,7 @@ function setStatus(mode, label, detail) {
   // 長い理由（claude の stderr など）はホバーで読めるようにする。
   // 省略すれば今までどおり label がそのまま title に入る
   els.status.title = detail || label;
+  syncStatusMeter();   // v0.24.181: 録音を始めた・止めたときに、札の中の小さな棒を出す・しまう
 }
 
 /* ───────── 状態表示の「お知らせ」 (v0.24.7) ─────────
@@ -3306,6 +3437,7 @@ function createSilenceDetector(stream) {
   let silentSinceMs = 0;    // 無音が始まった時刻（0 = いま無音ではない）
   let lastDb = -99;      // 声の帯域（判定に使う値）
   let lastWideDb = -99;  // 全帯域（比較用。v0.18.4 まではこちらで判定していた）
+  let lastPeakDb = -120; // v0.24.181: 音のいちばん大きいところ（dBFS）。入力の確認の「割れている」の判断に使う
   let speechInChunk = false;   // いまのチャンクの中で発話らしい音量を見たか
   let lastSoundAt = 0;         // v0.24.178: 最後に声（または、はっきりした音）が入っていた時刻。長い無音の小窓の判断に使う
   let speechFrames = 0;        // 発話らしい音量が何フレーム続いているか
@@ -3334,6 +3466,9 @@ function createSilenceDetector(stream) {
     for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
     const rms = Math.sqrt(sum / buf.length);
     const wideDb = rms > 0 ? 20 * Math.log10(rms) : -99;
+    let pk = 0;
+    for (let i = 0; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; }
+    lastPeakDb = pk > 0 ? 20 * Math.log10(pk) : -120;
 
     // 判定は声の帯域だけで行う（空調などの低域に埋もれさせない）
     analyser.getFloatFrequencyData(freq);
@@ -3402,6 +3537,12 @@ function createSilenceDetector(stream) {
     ctxState() { return ctx.state; },
     /** いまのチャンクの中で、一度でも発話らしい音量があったか */
     sawSpeechInChunk() { return speechInChunk; },
+    /** 入力の確認（input-meter.js）に、周波数の値を渡す。v0.24.181 */
+    spectrum(out) { analyser.getFloatFrequencyData(out); return out; },
+    binCount: analyser.frequencyBinCount,
+    sampleRate: ctx.sampleRate || 48000,
+    /** いまの音の大きさ（dBFS）。peak は音のいちばん大きいところ。v0.24.181 */
+    levels() { return { peakDb: lastPeakDb, hasSignal: lastWideDb > DIGITAL_SILENCE_DB }; },
     /** 最後に声（または、はっきりした音）が入っていた時刻（0 = まだ無い）。v0.24.178 */
     lastSoundAt() { return lastSoundAt; },
     /** いまのチャンクの中でいちばん長かった無音（ms・診断用） */
@@ -4387,6 +4528,8 @@ async function startGeminiAudioRecording() {
   state.silenceDetector = state.settings.audioSilenceCut !== false
     ? createSilenceDetector(state.audioStream)
     : null;
+  // v0.24.181: 「録音中」の札は検出器より先に出るので、ここでもう一度、札の中の棒を出すか決める
+  setTimeout(syncStatusMeter, 0);
 
   let mimeType = 'audio/webm;codecs=opus';
   if (!MediaRecorder.isTypeSupported(mimeType)) {
@@ -9638,6 +9781,7 @@ async function forgetNotionTarget() {
 }
 
 function openSettings() {
+  setTimeout(startMeterLoop, 0);   // v0.24.181: 入力の確認（欄が見えているあいだだけ動く）
   els.inputApiKey.value = state.settings.apiKey;
   syncNotionSettingsUi();
   els.inputSilenceSec.value = state.settings.silenceSec;
