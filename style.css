@@ -4036,3 +4036,13 @@ p.settings-lead { margin: -2px 0 8px; }
 /* 録音中、右上の札の左に 7 本の小さな棒 */
 .status .status-meter { display: block; width: 26px; height: 14px; flex: none; margin-left: 8px; }
 .status .status-meter:not([hidden]) + .status-text { padding-left: 7px; }
+
+/* v0.24.182: 無音の小窓から入力の確認へ（見本 https://claude.ai/artifact/7wPpsGBuCYDrC1FyEenXPv の B） */
+.silence-check { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.silence-check svg { width: 14px; height: 14px; }
+.silence-check-plain { margin-top: 10px; }
+.silence-meter { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.silence-meter[hidden], .silence-check[hidden] { display: none; }
+.silence-meter canvas { width: 44px; height: 18px; display: block; flex: none; }
+.silence-meter-lvl { font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.silence-meter .silence-check { margin-left: auto; }

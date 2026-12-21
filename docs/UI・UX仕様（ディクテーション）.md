@@ -78,7 +78,7 @@
 | 部品 | 形 |
 |---|---|
 | 確認の小窓 | `confirmDialog({ title, message, ok, destructive })`。見出しは太字、その下に小さな字。消すものは赤いボタンで、うっかり Enter で消さないよう「キャンセル」に指を置く。**ブラウザの `confirm()` は使わない**（v0.24.117 で本体からは無くした。`tests/t-no-native-confirm.js` が見張る） |
-| 無音の確認 | 確認の小窓と同じ形（`.confirm-card`・`.confirm-title`・`.confirm-message`） |
+| 無音の確認 | 確認の小窓と同じ形（`.confirm-card`・`.confirm-title`・`.confirm-message`）。AI で聞き取るときは、残り秒数の下に枠付きの行（小さな棒 7 本・dB・右に緑の「確かめる ›」）。押すと録音は続けたまま設定の「入力の確認」へ。検出器が無いときは「マイクの音を確かめる ›」だけ、Web Speech のときは出さない（v0.24.182・見本 https://claude.ai/artifact/7wPpsGBuCYDrC1FyEenXPv の B） |
 | 出入り | 少し大きいところから縮んで、少し行き過ぎて収まる（`installModalMotion`。SUMADO の仕様書 2.2） |
 | ボタンの並び | **やめるほう（キャンセル・続ける・残す）は左、決めるほう（保存・決定・停止する・閉じる）は右**。どの小窓も同じ（v0.24.153 やっさんの指定。見本 https://claude.ai/artifact/LBz2EQPCNyVKkm895BnzxJ ） |
 | 一覧から選んで決める（閉じたタブを復元） | 行の左に選ぶ丸（選ぶと緑に ✓）・いちばん上に「すべて選ぶ」・日ごと（今日・昨日・日付）の小さな見出し。**行のあいだに区切り線を引かない**。決めるボタンは選んだ数を「戻す（2）」のように出し、幅はばねで伸び縮み（`Motion.smoothWidth`）。v0.24.160 |

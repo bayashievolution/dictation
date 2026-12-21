@@ -1206,6 +1206,8 @@ function startMeterLoop() {
     const bigShown = !!(big && big.offsetParent && big.getBoundingClientRect().height > 0
       && !els.settingsModal.classList.contains('hidden'));
     const mini = els.status && els.status.querySelector('.status-meter:not([hidden])');
+    const sil = !els.silenceDialog.classList.contains('hidden') && !document.getElementById('silence-meter').hidden
+      ? document.getElementById('silence-meter-canvas') : null;   // v0.24.182: 無音の小窓の中の棒
     // 音のもと: 録音中は検出器、そうでなければ設定の欄のためだけに開いたマイク
     const det = state.silenceDetector && state.silenceDetector.spectrum ? state.silenceDetector : null;
     if (det && meterUi.own) closeOwnMeter();
@@ -1219,7 +1221,7 @@ function startMeterLoop() {
       if (now - meterUi.hiddenSince > 800) closeOwnMeter();   // ほんの一瞬隠れただけ（スクロール中など）では閉じない
     } else meterUi.hiddenSince = 0;
     const src = det || meterUi.own;
-    if (src && (bigShown || mini)) {
+    if (src && (bigShown || mini || sil)) {
       if (!meterUi.buf || meterUi.buf.length !== src.binCount) meterUi.buf = new Float32Array(src.binCount);
       src.spectrum(meterUi.buf);
       const lv = src.levels();
@@ -1239,13 +1241,20 @@ function startMeterLoop() {
         const msg = meterWarning(meterUi.peak, lv.hasSignal);
         if (w.textContent !== msg) { w.textContent = msg; w.classList.toggle('bad', meterUi.peak > -1); }
       }
+      if (sil) {
+        meterUi.silSt = meterStep(meterUi.silSt, meterBands(meterUi.buf, src.sampleRate, 7), now);
+        drawMeterBars(sil, meterUi.silSt, { floor: -100, top: -35, gap: 1.5, peaks: false, color });
+        const lvl = document.getElementById('silence-meter-lvl');
+        const t = meterUi.peak > -90 ? `${Math.round(meterUi.peak)} dB` : '音が来ていません';
+        if (lvl.textContent !== t) lvl.textContent = t;
+      }
       if (mini) {
         meterUi.miniSt = meterStep(meterUi.miniSt, meterBands(meterUi.buf, src.sampleRate, 7), now);
         drawMeterBars(mini, meterUi.miniSt, { floor: -100, top: -35, gap: 1.5, peaks: false, color });
       }
     }
     // 設定が開いている・録音中のあいだだけ回す
-    if (bigShown || mini || meterUi.own || !els.settingsModal.classList.contains('hidden')) meterUi.loop = requestAnimationFrame(tick);
+    if (bigShown || mini || sil || meterUi.own || !els.settingsModal.classList.contains('hidden')) meterUi.loop = requestAnimationFrame(tick);
   };
   meterUi.loop = requestAnimationFrame(tick);
 }
@@ -2528,7 +2537,14 @@ function showSilenceDialog() {
   // v0.13.28: 三重防御。録音停止中は絶対に出さない。
   if (!state.isRecording) return;
   diagLog.info(`無音停止ダイアログ発火（${state.settings.autoStopSec}秒無音と判定）`);
+  // v0.24.182: 入力の確認へ。検出器があれば小窓の中に棒も（マイクを開き直さず、録音の音を借りる）
+  const ai = state.settings.inputMode === 'gemini-audio';
+  const det = !!(state.silenceDetector && state.silenceDetector.spectrum);
+  document.getElementById('silence-meter').hidden = !(ai && det);
+  document.getElementById('silence-check-plain').hidden = !(ai && !det);
+  meterUi.silSt = null;
   els.silenceDialog.classList.remove('hidden');
+  if (ai && det) startMeterLoop();
   state.silenceCountdownLeft = 30;
   updateSilenceCountdown();
   state.silenceCountdownTimer = setInterval(() => {
@@ -12580,6 +12596,17 @@ els.settingsModal.querySelectorAll('[data-dismiss]').forEach(b => b.addEventList
 
 els.btnSilenceStop.addEventListener('click', () => { hideSilenceDialog(); stopRecording(); });
 els.btnSilenceContinue.addEventListener('click', () => { hideSilenceDialog(); resetLongSilenceTimer(); });
+// v0.24.182: 「確かめる」は録音を続けたまま（無音は数え直し）、設定の「入力の確認」を開いてそこまで送る
+document.querySelectorAll('#silence-dialog .silence-check').forEach((b) => b.addEventListener('click', () => {
+  hideSilenceDialog();
+  resetLongSilenceTimer();
+  openSettings();
+  openSettingsSection('input-meter-canvas', false);
+  requestAnimationFrame(() => {
+    const f = document.querySelector('.input-meter-field');
+    if (f) f.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}));
 
 let editSaveTimer = null;
 function onEdit() {
