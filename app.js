@@ -5456,6 +5456,18 @@ function applyRefineWsVisibility(animated = true) {
   revealSettingRow(document.getElementById('refine-with-ws-field'), show, animated);
 }
 
+/**
+ * Groq で聞き取るときは「チャンク長」「最長待ち時間」を隠して一言出す (v0.24.180・見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg のチャンク B。やっさん「隠して一言」)
+ * Groq は 2 分半〜3 分ごとに送る（v0.24.176）ので、この 2 つは効かない。「無音の切れ目で送信」は Groq でも効くので残す
+ */
+function applyChunkGroqVisibility(animated = true) {
+  const groq = (typeof aiPickWorking !== 'undefined' && aiPickWorking && typeof formAiAvail === 'function')
+    && pickAvailable(aiPickWorking.stt, formAiAvail(), ['groq', 'gemini']) === 'groq';
+  revealSettingRow(document.getElementById('chunk-sec-field'), !groq, animated);
+  revealSettingRow(document.getElementById('chunk-max-field'), !groq, animated);
+  revealSettingRow(document.getElementById('groq-chunk-note'), groq, animated);
+}
+
 function applyAiSettingsVisibility(animated = true) {
   const on = (box) => !!(box && box.checked);
   revealSettingRow(document.getElementById('gemini-key-fields'), on(els.inputGeminiEnabled), animated);
@@ -5472,6 +5484,7 @@ function applyAiSettingsVisibility(animated = true) {
   revealSettingRow(document.getElementById('live-refine-sec-field'), on(els.inputAiEnabled), animated);
   revealSettingRow(document.getElementById('mid-consolidate-field'), on(els.inputAiEnabled), animated);
   applyRefineWsVisibility(animated);   // v0.24.144・v0.24.158
+  applyChunkGroqVisibility(animated);   // v0.24.180
   revealSettingRow(document.getElementById('live-summary-min-field'), on(els.inputLiveSummary), animated);
 }
 
@@ -5509,6 +5522,7 @@ function renderAiTable({ animated = true } = {}) {
   const body = els.aiTableBody;
   if (!body || !aiPickWorking) return;
   applyRefineWsVisibility(animated !== false);   // v0.24.158: 聞き取りの AI・モードで、出すかが変わる
+  applyChunkGroqVisibility(animated !== false);   // v0.24.180: 聞き取りの AI で、チャンクの欄を出すかが変わる
   const avail = formAiAvail();
   const ws = !(els.modeGemini && els.modeGemini.checked);   // Web Speech なら文字起こしに AI は使わない
   const now = {

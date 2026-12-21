@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600&family=Noto+Serif+JP:wght@400;500;600&family=M+PLUS+1p:wght@400;500&family=Zen+Kaku+Gothic+New:wght@400;500;600&family=Kosugi+Maru&family=Sawarabi+Gothic&family=Shippori+Mincho:wght@400;600&family=Kaisei+Opti:wght@400;500&family=Klee+One:wght@400;600&family=Yomogi&family=Source+Code+Pro:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=0.24.179" />
+  <link rel="stylesheet" href="style.css?v=0.24.180" />
 </head>
 <body>
   <div id="app">
@@ -646,7 +646,9 @@
                 </label>
                 <!-- v0.24.47: Gemini に送る音声まわりを「音声チャンク」にまとめた（やっさんの指定） -->
                 <span class="field-label" style="font-weight:600">音声チャンク</span>
-                <label class="field">
+                <!-- v0.24.180: Groq で聞き取るときは 2 分半〜3 分ごとに送る（v0.24.176）ので、下の 2 つは効かない。隠して一言だけ（見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg のチャンク B） -->
+                <small class="field-hint" id="groq-chunk-note" hidden>Groq で聞き取るときは、2分半〜3分ごとに送信します。</small>
+                <label class="field" id="chunk-sec-field">
                   <span class="field-label">チャンク長（秒）</span>
                   <div class="number-stepper">
                     <input id="input-chunk-sec" type="number" min="5" max="60" step="1" />
@@ -661,7 +663,7 @@
                   <input id="input-silence-cut" type="checkbox" />
                   <span>無音の切れ目で送信<small class="field-hint" style="display:block">話が途切れたところを狙って区切り、音声を送信します。オフにすると、設定したチャンク長で送信します。</small></span>
                 </label>
-                <label class="field">
+                <label class="field" id="chunk-max-field">
                   <span class="field-label">最長待ち時間（秒）</span>
                   <div class="number-stepper">
                     <input id="input-chunk-max-sec" type="number" min="7" max="90" step="1" />
@@ -1370,23 +1372,23 @@
 
   <!-- ?v= はブラウザのキャッシュ避け。**更新のたびに manifest.json の version に合わせること**
        （v0.17.4 のまま止まっていて、HTML版で古い JS が使われうる状態だった） -->
-  <script src="icons.js?v=0.24.179"></script>
-  <script src="motion.js?v=0.24.179"></script>
-  <script src="confirm-fx.js?v=0.24.179"></script>
-  <script src="usage.js?v=0.24.179"></script>
-  <script src="claude-watch.js?v=0.24.179"></script>
-  <script src="closed-tabs.js?v=0.24.179"></script>
-  <script src="sources.js?v=0.24.179"></script>
-  <script src="gemini.js?v=0.24.179"></script>
-  <script src="groq.js?v=0.24.179"></script>
-  <script src="notion.js?v=0.24.179"></script>
-  <script src="audio-store.js?v=0.24.179"></script>
-  <script src="claude-bridge.js?v=0.24.179"></script>
-  <script src="claude-installer.js?v=0.24.179"></script>
-  <script src="live-summary.js?v=0.24.179"></script>
-  <script src="image-store.js?v=0.24.179"></script>
-  <script src="gemini-files.js?v=0.24.179"></script>
-  <script src="term-dicts.js?v=0.24.179"></script>
-  <script src="app.js?v=0.24.179"></script>
+  <script src="icons.js?v=0.24.180"></script>
+  <script src="motion.js?v=0.24.180"></script>
+  <script src="confirm-fx.js?v=0.24.180"></script>
+  <script src="usage.js?v=0.24.180"></script>
+  <script src="claude-watch.js?v=0.24.180"></script>
+  <script src="closed-tabs.js?v=0.24.180"></script>
+  <script src="sources.js?v=0.24.180"></script>
+  <script src="gemini.js?v=0.24.180"></script>
+  <script src="groq.js?v=0.24.180"></script>
+  <script src="notion.js?v=0.24.180"></script>
+  <script src="audio-store.js?v=0.24.180"></script>
+  <script src="claude-bridge.js?v=0.24.180"></script>
+  <script src="claude-installer.js?v=0.24.180"></script>
+  <script src="live-summary.js?v=0.24.180"></script>
+  <script src="image-store.js?v=0.24.180"></script>
+  <script src="gemini-files.js?v=0.24.180"></script>
+  <script src="term-dicts.js?v=0.24.180"></script>
+  <script src="app.js?v=0.24.180"></script>
 </body>
 </html>

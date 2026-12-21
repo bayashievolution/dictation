@@ -4025,3 +4025,7 @@ API コストをかけない方向で字幕体験を Gemini Audio に近づけ�
   - 1 日の回数の上限は 2000 → 100（Groq の実際の返事）。Groq が返事のヘッダで上限を教えたら、そちらをモデルごとに覚える。
     Groq に「使い切った」と断られたモデル（dictation:groqExhausted）は、こちらの数が少なくても 0 にする。回数はモデルごとにも数える（usage.js の dayReqBy。この版より前の回数は large-v3 とみる）
   - テスト: `tests/t-usage.js`・`tests/browser/t-usage-browser.js`
+- 2026-12-21 (v0.24.180): **Groq で聞き取るときは「チャンク長」「最長待ち時間」を隠して一言**（見本 https://claude.ai/artifact/HNhbT12oQx6UfwFHFXkfZg のチャンク B。やっさん「隠して一言」）
+  - Groq は 2 分半〜3 分ごとに送る（v0.24.176）ので 2 つの欄は効かない。「音声チャンク」の下に「Groq で聞き取るときは、2分半〜3分ごとに送信します。」。「無音の切れ目で送信」は Groq でも効くので残す
+  - 出し入れは `revealSettingRow`（ばね）。使用する AI の表で聞き取りを変えると、その場で出し入れする（`applyChunkGroqVisibility`）
+  - テスト: `tests/browser/t-chunk-groq-browser.js`
