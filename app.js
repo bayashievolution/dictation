@@ -3264,6 +3264,8 @@ const SILENCE_SPEECH_MIN_MS = 200;   // これだけ続いて初めて「発話�
 // 完全なゼロ（-95dB 未満）は「静かな部屋」ではなく「まだ音が流れていない」。
 // これをフロアの材料にすると上記のデッドロックが起きるので、材料から外す。
 const DIGITAL_SILENCE_DB = -95;
+// v0.24.178: これより大きい全帯域の音は、強弱の差が無くても「音がある」とみる（長い無音の小窓の判断だけに使う）
+const LONG_SILENCE_LOUD_DB = -45;
 
 function createSilenceDetector(stream) {
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -3305,6 +3307,7 @@ function createSilenceDetector(stream) {
   let lastDb = -99;      // 声の帯域（判定に使う値）
   let lastWideDb = -99;  // 全帯域（比較用。v0.18.4 まではこちらで判定していた）
   let speechInChunk = false;   // いまのチャンクの中で発話らしい音量を見たか
+  let lastSoundAt = 0;         // v0.24.178: 最後に声（または、はっきりした音）が入っていた時刻。長い無音の小窓の判断に使う
   let speechFrames = 0;        // 発話らしい音量が何フレーム続いているか
   let longestSilentInChunk = 0; // 同上・いちばん長かった無音（診断用）
   // チャンク全体の音量の振れ幅（診断用）。窓の値だけだと、そのチャンクに
@@ -3364,10 +3367,12 @@ function createSilenceDetector(stream) {
     // 一瞬の物音を発話と取り違えないよう、続いていることを条件にする
     if (hasSignal && canJudge() && db >= floorDb() + SILENCE_DYNAMIC_RANGE_DB) {
       speechFrames++;
-      if (speechFrames * SILENCE_POLL_MS >= SILENCE_SPEECH_MIN_MS) speechInChunk = true;
+      if (speechFrames * SILENCE_POLL_MS >= SILENCE_SPEECH_MIN_MS) { speechInChunk = true; lastSoundAt = now; }
     } else {
       speechFrames = 0;
     }
+    // v0.24.178: 音楽やライン入力のように、大きい音がずっと続いて強弱の差が出ないときも「音がある」とみる
+    if (hasSignal && wideDb > LONG_SILENCE_LOUD_DB) lastSoundAt = now;
 
     if (quiet) {
       if (!silentSinceMs) silentSinceMs = now;
@@ -3397,6 +3402,8 @@ function createSilenceDetector(stream) {
     ctxState() { return ctx.state; },
     /** いまのチャンクの中で、一度でも発話らしい音量があったか */
     sawSpeechInChunk() { return speechInChunk; },
+    /** 最後に声（または、はっきりした音）が入っていた時刻（0 = まだ無い）。v0.24.178 */
+    lastSoundAt() { return lastSoundAt; },
     /** いまのチャンクの中でいちばん長かった無音（ms・診断用） */
     longestSilentMsInChunk() { return longestSilentInChunk; },
     /** そのチャンク全体での音量の振れ幅 [最小, 最大]（診断用） */
@@ -4410,9 +4417,11 @@ async function startGeminiAudioRecording() {
       // 独立した webm で、繋いでも最初の1本しか読めないため
       // （話者判別用は startArchiveRecorder が別に録っている）
       if (blob.size > minBytes) {
-        // 発話あり（と推定） → 長無音タイマーをリセット
-        resetLongSilenceTimer();
         const edges = state.pendingChunkEdges || { startsAtSilence: false, endsAtSilence: false };
+        // 発話あり（と推定） → 長無音タイマーをリセット。
+        // v0.24.178: 検出器が「声なし」と言ったかたまりではリセットしない（音声ファイルは無音でも 400B を超える）。
+        // 声があったときは、検出器が録音中に毎秒リセットしている（audioChunkTimer）
+        if (edges.hadSpeech !== false) resetLongSilenceTimer();
         // 長さも出す。強制区切りばかりになっていないかを実機ログで見分けるため
         diagLog.info(`音声チャンク送信 ${blob.size}B (>${minBytes}) `
           + `長さ${((edges.durationMs || 0) / 1000).toFixed(1)}秒 `
@@ -4535,6 +4544,17 @@ async function startGeminiAudioRecording() {
       silentMs: sig.ms,
     });
     if (cut) cutChunk(cut === 'silence', sig.source);
+
+    // v0.24.178: 長い無音の小窓は、マイクの音で判断する（やっさん「無音ですのモーダルが出てしまう　AIでの聞き取りを選んでいる時は違う判断がいるのでは」）。
+    // 前はかたまりを送るたびにリセットしていた。Groq のかたまりが 3 分（v0.24.176）になり、小窓の秒数（既定 120 秒）より長くなって、
+    // 話していても Web Speech が小さい声を拾わないと小窓が出た。声か、はっきりした音が入っているあいだは、1 秒ごとにリセットする
+    if (state.silenceDetector && typeof state.silenceDetector.lastSoundAt === 'function') {
+      const t = state.silenceDetector.lastSoundAt();
+      if (t && t - (state.longSilenceSoundSeen || 0) >= 1000) {
+        state.longSilenceSoundSeen = t;
+        resetLongSilenceTimer();
+      }
+    }
 
     // v0.21.0: 話者判別用の録音を約10分ごとに区切る。live の区切りとは
     // 独立して判断する（目的が違う。shouldRollArchiveSegment の解説を参照）
